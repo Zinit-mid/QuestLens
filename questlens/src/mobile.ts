@@ -308,7 +308,9 @@ async function poll() {
   const ctl = new AbortController(),
     t = setTimeout(() => ctl.abort(), 10000);
   try {
-    const base = location.pathname.replace(/\/+$/, "");
+    const base = location.pathname
+      .replace(/\/index\.html$/, "")
+      .replace(/\/+$/, "");
     const r = await fetch(base + "/latest?v=" + encodeURIComponent(version), {
       cache: "no-store",
       signal: ctl.signal,

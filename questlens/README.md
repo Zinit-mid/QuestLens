@@ -23,10 +23,13 @@ Dùng Cài đặt để đổi tổ hợp trên tay cầm đang chọn. Phím v�
 
 ## Kiến trúc
 
-- build-ui.cjs đóng gói desktop.js và style.css từ ../recovered. Thư mục src chứa giao diện TypeScript cũ 0.2.0, chỉ dùng để tham khảo.
+- src/main.tsx hiển thị Hub, màn hình chọn vùng, OCR, cập nhật và khung xem ảnh. src/Controller.tsx quản lý tay cầm.
+- src/AiSettings.tsx quản lý nhà cung cấp, khóa dự phòng và giới hạn sử dụng. src/vision.ts chuẩn bị ảnh, định dạng yêu cầu, đọc phản hồi và quản lý bộ nhớ đệm.
+- src/Guide.tsx gửi ảnh và kết quả qua IPC, nhận diện địa điểm và lọc video. src/mobile.ts và src/mobile.html là mã nguồn trang điện thoại. build-ui.cjs nhúng mã đã biên dịch vào dist/mobile.html để Rust đọc lúc build.
+- npm run dev khởi động Vite cho PC. Khi sửa trang điện thoại, chạy lại npm run build rồi biên dịch Rust để nhúng trang mới.
 - src-tauri/src/main.rs đăng ký lệnh Tauri và khay hệ thống. lens.rs và crates/questlens-core xử lý DXGI, tổ hợp phím và lưu vùng chụp.
 - ai.rs quản lý khóa phiên, DPAPI và thời gian chờ sau lỗi 402 hoặc 429. Giao diện chọn thứ tự hãng và hạn mức. Không đưa khóa thật vào repo. Kho cũ khác định dạng có thể cần nhập lại khóa. Hãy giữ bản sao cấu hình trước khi thử nghiệm.
-- phone.rs phục vụ ../recovered/mobile.html qua HTTP trên IPv4 nội bộ, cổng 41783. Chỉ dùng mạng tin cậy. Người có liên kết có thể xem ảnh. Chọn Dừng chia sẻ để thu hồi đường dẫn.
+- phone.rs phục vụ dist/mobile.html qua HTTP trên IPv4 nội bộ, cổng 41783. Chỉ dùng mạng tin cậy. Thiết bị cùng mạng truy cập được địa chỉ PC có thể xem ảnh khi web đang bật. Chọn Dừng chia sẻ để thu hồi đường dẫn.
 - system.rs chạy OCR, mở Lens và kiểm tra cập nhật. Các tệp PowerShell nằm trong src-tauri/scripts. Khóa và dữ liệu AI được truyền qua stdin.
 
 ## Kiểm tra và đóng gói
@@ -34,6 +37,7 @@ Dùng Cài đặt để đổi tổ hợp trên tay cầm đang chọn. Phím v�
 Clone toàn bộ kho QuestLens. Cài Rust stable MSVC, Visual Studio Build Tools C++, Windows SDK, WebView2 Runtime và Node 22 trở lên. Chạy trong thư mục questlens.
 
 ~~~powershell
+npm ci
 npm run build
 cargo test --locked --workspace --features questlens/custom-protocol
 cargo build --locked --release --workspace --features questlens/custom-protocol
@@ -42,6 +46,6 @@ cargo build --locked --release --workspace --features questlens/custom-protocol
 
 Giữ WebView2Loader.dll cạnh QuestLens.exe nếu có. Đây là ứng dụng độc lập. Không cần app cũ, tệp ZIP, tools/bridge.py hay trình khởi chạy ngoài.
 
-Để chạy thử giao diện, cài Playwright và Chromium, phục vụ dist ở 127.0.0.1 cổng 5178 rồi chạy node tests/hub.cjs. Đặt CHROME_BIN khi dùng Chromium có sẵn. Kiểm thử này mô phỏng IPC, không gửi ảnh hoặc gọi API thật.
+Kiểm thử giao diện sau khi build bằng `npx playwright install chromium` và `npm run test:ui`. Đặt CHROME_BIN nếu dùng Chromium có sẵn. Các bài thử mô phỏng IPC và HTTP, không gọi dịch vụ AI thật.
 
 Trước khi phát hành cần thử game trên máy thật, DPI, tay cầm, OCR, DPAPI, điện thoại cùng mạng, API có khóa và quá trình khởi động lại sau cập nhật.

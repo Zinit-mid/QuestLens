@@ -1,0 +1,85 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const { chromium } = require("playwright");
+const html = fs.readFileSync("dist/mobile.html", "utf8");
+const origin = "http://127.0.0.1:41783";
+const shot = {
+  time: Date.now(),
+  image:
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+  topic: "Rương",
+  area: "Everfrost",
+  version: "1",
+  items: [
+    {
+      id: { videoId: "123456789ab" },
+      snippet: { title: "Crimson Desert chest trailer" },
+    },
+  ],
+};
+(async () => {
+  const browser = await chromium.launch({
+    executablePath: process.env.CHROME_BIN || undefined,
+  });
+  try {
+    for (const [width, path] of [
+      [320, "/"],
+      [390, "/index.html"],
+      [820, "/legacy-link/"],
+    ]) {
+      const p = await browser.newPage({ viewport: { width, height: 840 } });
+      p.setDefaultTimeout(4500);
+      const errors = [];
+      p.on("pageerror", (err) => errors.push(err.message));
+      let data = { ...shot };
+      const endpoint =
+        path === "/legacy-link/" ? "/legacy-link/latest" : "/latest";
+      await p.route("**/*", (route) => {
+        const url = new URL(route.request().url());
+        if (url.origin !== origin) return route.abort();
+        if (url.pathname === path)
+          return route.fulfill({ body: html, contentType: "text/html" });
+        if (url.pathname !== endpoint) return route.fulfill({ status: 404 });
+        if (url.searchParams.get("v") === data.version)
+          return route.fulfill({ status: 204 });
+        return route.fulfill({ json: data });
+      });
+      await p.goto(origin + path);
+      await p.waitForFunction(
+        () => document.querySelector("#name").textContent === "Everfrost",
+      );
+      assert.equal(
+        await p.locator("#matches a[href*='youtube.com']").count(),
+        0,
+      );
+      data = { ...data, area: "Frostclaw Cave", version: "2" };
+      await p.waitForFunction(
+        () => document.querySelector("#name").textContent === "Frostclaw Cave",
+      );
+      assert.match(
+        await p.locator("#matches a").first().getAttribute("href"),
+        /605s/,
+      );
+      await p.locator("summary").click();
+      await p.locator("#edit").fill("Frozen Soul Cave");
+      await p.locator("#find").click();
+      assert.match(
+        await p.locator("#matches a").first().getAttribute("href"),
+        /566s/,
+      );
+      assert(
+        await p.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+      );
+      assert.deepEqual(errors, []);
+      console.log("mobile", width, path, "PASS");
+      await p.close();
+    }
+  } finally {
+    await browser.close();
+  }
+})().catch((e) => {
+  console.error(e);
+  process.exitCode = 1;
+});

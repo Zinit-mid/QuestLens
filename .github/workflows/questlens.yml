@@ -1,8 +1,8 @@
 name: QuestLens Windows
 on:
   push:
-    branches: [main, restore-031]
-    paths: ['questlens/**', 'recovered/**', 'src/**', 'vendor/**', '.github/workflows/questlens.yml']
+    branches: [main, restore-typescript-031]
+    paths: ['questlens/**', 'src/**', 'vendor/**', '.github/workflows/questlens.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -21,7 +21,10 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: questlens
-      - run: node --check ../recovered/desktop.js && npm run build
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install chromium
+      - run: npm run test:ui
       - name: Validate embedded Windows PowerShell scripts
         shell: powershell
         run: |

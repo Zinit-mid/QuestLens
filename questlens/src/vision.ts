@@ -284,10 +284,10 @@ const emptyKeys: KeyPool = {
     active: 0,
     slots: [],
   },
-  loadKeys = (o: string, c: KeyChange = {}) =>
+  loadKeys = (provider: string, options: KeyChange = {}) =>
     invoke<KeyPool>("ai_key", {
-      provider: o,
-      ...c,
+      provider,
+      ...options,
     });
 function configuration(provider: string) {
   const config = providers[provider],

@@ -4,11 +4,16 @@ const { chromium } = require("playwright"),
   const b = await chromium.launch({
     executablePath: process.env.CHROME_BIN || undefined,
   });
+  const server = await import("vite").then((vite) =>
+    vite.preview({ preview: { host: "127.0.0.1", port: 0 } }),
+  );
+  const origin = server.resolvedUrls.local[0];
   try {
     for (const label of ["main", "selector", "hud"]) {
       const p = await b.newPage({ viewport: { width: 1024, height: 680 } });
-      p.setDefaultTimeout(3000);
-      p.on("pageerror", (e) => console.log(e));
+      p.setDefaultTimeout(8000);
+      const errors = [];
+      p.on("pageerror", (e) => errors.push(e.message));
       await p.addInitScript((label) => {
         const inputs =
           "Vuông Chéo Tròn Tam-giác L1 R1 Share Options L3 R3 PS Lên Phải Xuống Trái".split(
@@ -25,18 +30,48 @@ const { chromium } = require("playwright"),
               canvas.width = 360;
               canvas.height = 150;
               canvas.getContext("2d").fillText("Frostclaw Cave", 10, 20);
-              return { image: canvas.toDataURL().split(",")[1], manual: true, region: [0,0,0.5,0.5] };
+              return {
+                image: canvas.toDataURL().split(",")[1],
+                manual: true,
+                region: [0, 0, 0.5, 0.5],
+              };
             }
-            if (op === "ai_key") return { active: 1, slots: [1,2].map(id => ({id,hint:"demo",pause:0})) };
+            if (op === "ai_key")
+              return {
+                active: 1,
+                slots: [1, 2].map((id) => ({ id, hint: "demo", pause: 0 })),
+              };
             if (op === "vision") {
-              if (v.slot === 1) throw "QUOTA:429";
-              return { choices: [{ message: { content: "Hướng dẫn mẫu\nKIND: Rương\nTARGET: Frostclaw Cave" } }] };
+              if (
+                v.provider === "router" &&
+                (v.slot === 1 || localStorage.getItem("exhaust"))
+              )
+                throw "QUOTA:429";
+              return {
+                choices: [
+                  {
+                    message: {
+                      content:
+                        "Hướng dẫn mẫu\nKIND: Rương\nTARGET: Frostclaw Cave",
+                    },
+                  },
+                ],
+              };
             }
             if (op === "read_text") {
               if (!v.image.startsWith("WEB:")) return "Frostclaw Cave";
-              const req = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(v.image.slice(4)),x=>x.charCodeAt(0))));
+              const req = JSON.parse(
+                new TextDecoder().decode(
+                  Uint8Array.from(atob(v.image.slice(4)), (x) =>
+                    x.charCodeAt(0),
+                  ),
+                ),
+              );
               if (req.cmd === "publish") window.shared = req.data;
-              return JSON.stringify({url:"http://localhost/test",missing:true});
+              return JSON.stringify({
+                url: "http://localhost/test",
+                missing: true,
+              });
             }
             if (op === "pad") {
               if (v.cmd === "load")
@@ -82,8 +117,10 @@ const { chromium } = require("playwright"),
           },
         };
       }, label);
-      await p.goto("http://127.0.0.1:5178");
-      await p.evaluate(()=>localStorage.setItem("ql-web-token","0".repeat(32)));
+      await p.goto(origin);
+      await p.evaluate(() =>
+        localStorage.setItem("ql-web-token", "0".repeat(32)),
+      );
       if (label === "main") {
         const click = (x) =>
           p.getByRole("button", { name: x, exact: true }).first().click();
@@ -121,16 +158,54 @@ const { chromium } = require("playwright"),
           [0.25, 0.25, 0.25, 0.25],
         );
       } else {
-        await p.getByText("Tìm bằng ảnh", {exact:true}).click();
-        await p.waitForFunction(()=>window.shared?.area === "Frostclaw Cave");
-        assert.equal(await p.evaluate(()=>window.shared.topic),"Rương");
-        assert.deepEqual(await p.evaluate(()=>calls.filter(([op])=>op==="vision").map(([,v])=>v.slot)),[1,2]);
-        await p.getByText("Quay lại",{exact:true}).click();
+        await p.getByText("Tìm bằng ảnh", { exact: true }).click();
+        await p.waitForFunction(() => window.shared?.area === "Frostclaw Cave");
+        assert.equal(await p.evaluate(() => window.shared.topic), "Rương");
+        assert.deepEqual(
+          await p.evaluate(() =>
+            calls.filter(([op]) => op === "vision").map(([, v]) => v.slot),
+          ),
+          [1, 2],
+        );
+        await p.getByText("Quay lại", { exact: true }).click();
+        await p.getByText("Đọc chữ", { exact: true }).click();
+        await p.waitForFunction(
+          () => document.querySelector("textarea")?.value === "Frostclaw Cave",
+        );
+        await p.evaluate(() => {
+          localStorage.setItem("exhaust", "1");
+          localStorage.setItem("ql5.router.order", "ollama");
+          localStorage.setItem("ql5.remember", "0");
+        });
+        await p.reload();
+        await p.getByText("Tìm bằng ảnh", { exact: true }).click();
+        await p.waitForFunction(() => window.shared?.area === "Frostclaw Cave");
+        assert.deepEqual(
+          await p.evaluate(() =>
+            calls.filter(([op]) => op === "vision").map(([, v]) => v.provider),
+          ),
+          ["router", "router", "ollama"],
+        );
+        await p.evaluate(() => localStorage.setItem("ql5.provider", "openai"));
+        await p.reload();
+        await p.getByText("Tìm bằng ảnh", { exact: true }).click();
+        await p
+          .getByText("Xác nhận chi phí và bấm Gửi ảnh để tiếp tục.", {
+            exact: true,
+          })
+          .waitFor();
+        assert.equal(
+          await p.evaluate(() => calls.some(([op]) => op === "vision")),
+          false,
+        );
+        await p.getByText("Quay lại", { exact: true }).click();
         await p.getByText("Đóng ×").click();
       }
+      assert.deepEqual(errors, []);
       console.log(label, "PASS");
     }
   } finally {
+    server.httpServer.close();
     await b.close();
   }
 })().catch((e) => {

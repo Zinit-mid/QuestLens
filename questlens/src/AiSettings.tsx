@@ -72,10 +72,12 @@ export function AiSettings({
       allowBackup(false);
       saveSetting(provider + ".order", orderList.join(","));
     },
-    paidFallbacks = fallbacks.map(configuration).filter((U) => !U.free),
+    paidFallbacks = fallbacks.map(configuration).filter((entry) => !entry.free),
     rotate = setting(provider + ".rotate", "1") === "1",
     hasKeys = pool.slots.length > 0,
-    pendingKeys = [input, ...extraKeys].map((U) => U.trim()).filter(Boolean),
+    pendingKeys = [input, ...extraKeys]
+      .map((key) => key.trim())
+      .filter(Boolean),
     reset = () => {
       allowPrimary(false);
       allowBackup(false);
@@ -93,15 +95,15 @@ export function AiSettings({
         allowPrimary(false);
         allowBackup(false);
         notify("");
-        refresh((event) => event + 1);
+        refresh((value) => value + 1);
       },
       onStorage = (event: StorageEvent) => {
-        var w;
-        (w = event.key) != null &&
-        w.startsWith(prefix) &&
-        ![dayKey, cacheKey].includes(event.key ?? "")
-          ? reload()
-          : refresh((Z) => Z + 1);
+        if (
+          event.key?.startsWith(prefix) &&
+          ![dayKey, cacheKey].includes(event.key)
+        )
+          reload();
+        else refresh((value) => value + 1);
       };
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);
@@ -116,7 +118,7 @@ export function AiSettings({
               setCounts((w) => ({
                 ...w,
                 [backup]: v.slots.length
-                  ? v.slots.filter((Z) => !Z.pause).length +
+                  ? v.slots.filter((key) => !key.pause).length +
                     "/" +
                     v.slots.length +
                     " khóa sẵn sàng"
@@ -143,8 +145,8 @@ export function AiSettings({
     };
   }, [provider, revision]);
   React.useEffect(() => {
-    if (!pool.slots.some((I) => I.pause > 0) && !fallbacks.length) return;
-    const timer = setTimeout(() => refresh((I) => I + 1), 5e3);
+    if (!pool.slots.some((key) => key.pause > 0) && !fallbacks.length) return;
+    const timer = setTimeout(() => refresh((value) => value + 1), 5e3);
     return () => clearTimeout(timer);
   }, [pool]);
   async function updateKeys(change: KeyChange) {
@@ -377,14 +379,16 @@ export function AiSettings({
             ));
           daily.date === today() &&
             ((daily.cost += cost - estimate), saveUsage());
-          const sizeKB = (ue: string[]) =>
-            Math.ceil((ue.reduce((Va, Tc) => Va + Tc.length, 0) * 0.75) / 1024);
+          const sizeKB = (parts: string[]) =>
+            Math.ceil(
+              (parts.reduce((sum, part) => sum + part.length, 0) * 0.75) / 1024,
+            );
           notify(
             [...attempts, label].join(" → ") +
               " • " +
               sizeKB(images) +
               " → " +
-              sizeKB(compressed.map((ue) => ue.data)) +
+              sizeKB(compressed.map((part) => part.data)) +
               " KB • " +
               (isFree
                 ? "0 đ"
@@ -503,7 +507,7 @@ export function AiSettings({
                 event.preventDefault();
                 invoke("open_key_page", {
                   provider: provider,
-                }).catch((I) => notify(String(I)));
+                }).catch((err) => notify(String(err)));
               }}
             >
               {"Lấy API key "}
@@ -544,7 +548,7 @@ export function AiSettings({
               onClick={() =>
                 updateKeys({
                   keys: pendingKeys,
-                }).catch((U) => notify(String(U)))
+                }).catch((err) => notify(String(err)))
               }
             >
               {"Giữ khóa trong phiên"}
@@ -556,7 +560,7 @@ export function AiSettings({
                 updateKeys({
                   keys: pendingKeys,
                   persist: true,
-                }).catch((U) => notify(String(U)))
+                }).catch((err) => notify(String(err)))
               }
             >
               {"Lưu trên máy"}
@@ -801,9 +805,9 @@ export function AiSettings({
               {"Dự phòng nhận cùng dữ liệu khi hết hạn mức ·"}{" "}
               {fallbacks
                 .map(
-                  (U) =>
-                    providers[U].name +
-                    (configuration(U).web ? " + Google Search" : ""),
+                  (fallback) =>
+                    providers[fallback].name +
+                    (configuration(fallback).web ? " + Google Search" : ""),
                 )
                 .join(" → ")}
             </p>
@@ -817,7 +821,13 @@ export function AiSettings({
               />{" "}
               {"Cho phép dự phòng có thể tính phí ·"}{" "}
               {paidFallbacks
-                .map((U) => U.cfg.name + " " + currency(U.reserve) + "/lượt")
+                .map(
+                  (fallback) =>
+                    fallback.cfg.name +
+                    " " +
+                    currency(fallback.reserve) +
+                    "/lượt",
+                )
                 .join(", ")}
             </label>
           )}
