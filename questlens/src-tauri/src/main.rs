@@ -7,7 +7,10 @@ use tauri::{
 };
 use tay_cam_viet::Controller;
 
+mod ai;
 mod lens;
+mod phone;
+mod system;
 use lens::lens;
 use serde_json::Value;
 #[tauri::command]
@@ -59,7 +62,17 @@ fn main() {
         return;
     }
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![pad, hid, lens, minimize_to_tray])
+        .invoke_handler(tauri::generate_handler![
+            pad,
+            hid,
+            lens,
+            minimize_to_tray,
+            ai::ai_key,
+            ai::vision,
+            ai::open_key_page,
+            system::read_text,
+            system::update
+        ])
         .setup(|app| {
             lens::setup(app.handle());
             let menu = MenuBuilder::new(app)
