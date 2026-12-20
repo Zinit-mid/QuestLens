@@ -9,7 +9,7 @@ use std::{
     thread,
     time::Duration,
 };
-const PAGE: &str = include_str!("../../../recovered/mobile.html");
+const PAGE: &str = include_str!("../../dist/mobile.html");
 #[derive(Default)]
 struct State {
     url: String,

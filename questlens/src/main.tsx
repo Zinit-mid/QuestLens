@@ -5,6 +5,15 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Controller } from "./Controller";
 import "./style.css";
+import { Guide, Panel } from "./Guide";
+import { AiSettings } from "./AiSettings";
+type Shot = {
+  image?: string;
+  error?: string;
+  manual?: boolean;
+  region?: number[];
+  seq?: number;
+};
 
 const win = getCurrentWindow();
 const tabs = {
@@ -12,11 +21,7 @@ const tabs = {
   controller: "Tay Cầm Việt",
   settings: "Cài đặt",
 };
-const actions = [
-  "Chụp vùng nhiệm vụ",
-  "Khoanh vùng tự do",
-  "Ẩn hoặc hiện Overlay",
-];
+const actions = ["Chụp vùng game", "Khoanh vùng tự do", "Ẩn hoặc hiện Overlay"];
 const keys = ["Q", "S", "H"];
 const lens = (cmd: string, extra = {}) => invoke("lens", { cmd, ...extra });
 function Settings() {
@@ -34,7 +39,33 @@ function Settings() {
   return (
     <>
       <h1>Cài đặt</h1>
+      <section className="mb-4">
+        <h2>{"Trợ lý AI"}</h2>
+        <p>
+          {
+            "Chọn nhà cung cấp cho Chia sẻ. Bạn có thể lưu khóa bằng tài khoản Windows hoặc chỉ giữ trong phiên."
+          }
+        </p>
+        <AiSettings />
+      </section>
       <section>
+        <h2>{"Vùng nhiệm vụ"}</h2>
+        <p>
+          {
+            "Alt + Q chụp cạnh bản đồ nhỏ ở góc dưới trái. Dùng Alt + S để khoanh vùng khác rồi bấm “Lưu cho Alt + Q”."
+          }
+        </p>
+        <button
+          className="chip my-3"
+          onClick={() =>
+            lens("reset_region")
+              .then(() => note("Đã đặt lại vùng góc dưới trái."))
+              .catch((C) => note(String(C)))
+          }
+        >
+          {"Đặt lại vùng mặc định"}
+        </button>
+        <div role="status">{message}</div>
         <h2>Phím tắt và tay cầm</h2>
         <p>
           Chọn từ hai nút cho mỗi lệnh, hoặc bỏ chọn tất cả để tắt. Back tương
@@ -90,7 +121,6 @@ function Settings() {
         >
           Lưu tổ hợp
         </button>
-        <p>{message}</p>
       </section>
     </>
   );
@@ -126,20 +156,18 @@ function Hub() {
         </button>
       </aside>
       <main className="grow p-7 overflow-auto" key={tab}>
-        <header className="flex justify-between mb-4">
-          <small>TRUNG TÂM TRÒ CHƠI</small>
-          <small>v0.2.0　•　THỬ NGHIỆM</small>
-        </header>
+        <Updater />
         {tab === "home" ? (
           <>
             <section className="hero">
               <small>CHỤP MÀN HÌNH　/　DXGI</small>
               <h1>Crimson Desert</h1>
               <p>
-                Thu Hub vào khay rồi dùng phím tắt trong game trên màn hình
-                chính. Ảnh gần nhất chỉ được giữ trong bộ nhớ.
+                Alt + Q chụp cạnh bản đồ nhỏ ở góc dưới trái. Dùng Alt + S để
+                chọn vùng khác. Bấm “Chia sẻ” để mở trên điện thoại.
               </p>
             </section>
+            <Panel />
             <div className="grid grid-cols-3 gap-3 my-4">
               {actions.map((a, i) => (
                 <button
@@ -176,7 +204,7 @@ function Hub() {
 }
 function Overlay() {
   const selector = win.label === "selector";
-  const [shot, set] = useState<{ image?: string; error?: string }>({});
+  const [shot, set] = useState<Shot>({});
   const origin = useRef<number[] | undefined>(undefined);
   const [box, draw] = useState<number[]>();
   const close = () => lens("close");
@@ -186,11 +214,11 @@ function Overlay() {
     };
     window.addEventListener("keydown", key);
     const refresh = () =>
-      void invoke<typeof shot>("lens", { cmd: "preview" }).then((v) =>
-        set(v || {}),
-      );
+      void invoke<typeof shot>("lens", {
+        cmd: selector ? "background" : "preview",
+      }).then((v) => set((prev) => ({ ...v, seq: (prev.seq ?? 0) + 1 })));
     const off = listen("refresh", refresh);
-    if (!selector) refresh();
+    refresh();
     return () => {
       window.removeEventListener("keydown", key);
       void off.then((f) => f());
@@ -211,7 +239,7 @@ function Overlay() {
           void close();
         }}
         onPointerDown={(e) => {
-          if (e.button === 0) {
+          if (shot.image && e.button === 0) {
             origin.current = [e.clientX, e.clientY];
             e.currentTarget.setPointerCapture(e.pointerId);
           }
@@ -235,8 +263,26 @@ function Overlay() {
             });
         }}
       >
+        {shot.image && (
+          <img
+            draggable={false}
+            alt=""
+            style={{
+              position: "absolute",
+              inset: 0,
+              width: "100%",
+              height: "100%",
+              pointerEvents: "none",
+            }}
+            src={"data:image/png;base64," + shot.image}
+          />
+        )}
         {!box ? (
-          <b>Kéo để chọn vùng chụp　·　Esc để hủy</b>
+          <b style={{ position: "relative" }}>
+            {shot.image
+              ? "Kéo để chọn vùng chụp　·　Esc để hủy"
+              : "Đang tải ảnh…　·　Esc để hủy"}
+          </b>
         ) : (
           <div
             style={{
@@ -271,6 +317,14 @@ function Overlay() {
             "Alt + Q chụp nhanh vùng nhiệm vụ. Alt + S cho phép kéo chọn vùng."}
         </p>
       )}
+      {shot.image && (
+        <CaptureActions
+          image={shot.image}
+          manual={shot.manual}
+          region={shot.region}
+          key={shot.seq}
+        />
+      )}
       <footer>
         <button onClick={() => lens("quick")}>Alt + Q　Chụp nhanh</button>
         <button onClick={() => lens("select")}>Alt + S　Chọn vùng</button>
@@ -282,3 +336,226 @@ if (win.label !== "main") document.body.className = "overlay";
 createRoot(document.getElementById("root")!).render(
   win.label === "main" ? <Hub /> : <Overlay />,
 );
+
+function Updater() {
+  const [version, setVersion] = React.useState(""),
+    [message, note] = React.useState(""),
+    [busy, setBusy] = React.useState(false),
+    check = async () => {
+      setBusy(true);
+      note(
+        version
+          ? "Đang tải và kiểm tra gói cập nhật…"
+          : "Đang kiểm tra GitHub…",
+      );
+      try {
+        const reply = await invoke<string>("update", {
+          want: version,
+        });
+        if (reply === "restart") {
+          note("Đang khởi động lại QuestLens…");
+          return;
+        }
+        if (reply === "current") {
+          note("Bạn đang dùng phiên bản mới nhất.");
+          setVersion("");
+        } else if (/^\d+\.\d+\.\d+$/.test(reply)) {
+          setVersion(reply);
+          note(
+            "Có bản mới v" +
+              reply +
+              ". Hãy lưu hồ sơ tay cầm trước khi cài. Ứng dụng sẽ tự khởi động lại.",
+          );
+        } else throw Error("Phản hồi không hợp lệ.");
+      } catch (reply) {
+        setVersion("");
+        note("Không thể cập nhật. " + String(reply));
+      }
+      setBusy(false);
+    };
+  return (
+    <div className="updates">
+      <div>
+        <small>{"QUESTLENS　v0.3.1"}</small>
+        <button disabled={busy} onClick={check}>
+          {busy
+            ? "Đang xử lý…"
+            : version
+              ? "Cài v" + version + " và mở lại"
+              : "Kiểm tra cập nhật"}
+        </button>
+      </div>
+      {message && (
+        <div role="status">
+          <span>{message}</span>
+          {!busy && (
+            <button
+              onClick={() => {
+                setVersion("");
+                note("");
+              }}
+            >
+              {version ? "Để sau" : "Đóng"}
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+function CaptureActions({
+  image,
+  region,
+  manual,
+}: {
+  image: string;
+  region?: number[];
+  manual?: boolean;
+}) {
+  const [status, note] = React.useState(""),
+    [busy, setBusy] = React.useState(false),
+    [text, setText] = React.useState("");
+  async function readText() {
+    setBusy(true);
+    note("Đang đọc chữ trên máy…");
+    setText("");
+    try {
+      const source = new Image();
+      source.src = "data:image/png;base64," + image;
+      await source.decode();
+      let bestText = "",
+        best = -Infinity,
+        success = false,
+        err;
+      // Try high contrast, sharpened luminance, then the unfiltered frame.
+      for (let pass = 0; pass < 3; pass++) {
+        const canvas = document.createElement("canvas"),
+          scale = Math.min(
+            pass === 0 ? 2 : 3,
+            3000 / Math.max(source.width, source.height),
+          );
+        canvas.width = Math.max(1, Math.round(source.width * scale));
+        canvas.height = Math.max(1, Math.round(source.height * scale));
+        const ctx = canvas.getContext("2d", {
+          willReadFrequently: true,
+        })!;
+        ctx.imageSmoothingQuality = "high";
+        if (pass === 0) ctx.filter = "grayscale(1) contrast(185%) invert(100%)";
+        ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
+        if (pass === 1) {
+          const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height),
+            a = pixels.data;
+          const gray = new Uint8Array(a.length / 4);
+          for (let i = 0; i < a.length; i += 4)
+            gray[i / 4] = (a[i] * 3 + a[i + 1] * 6 + a[i + 2]) / 10;
+          for (let i = canvas.width; i < gray.length - canvas.width; i++) {
+            const v = gray[i],
+              blur =
+                (gray[i - 1] +
+                  gray[i + 1] +
+                  gray[i - canvas.width] +
+                  gray[i + canvas.width]) /
+                4;
+            a[i * 4] =
+              a[i * 4 + 1] =
+              a[i * 4 + 2] =
+                255 - (v + 1.4 * (v - blur) - 115) * 3;
+          }
+          ctx.putImageData(pixels, 0, 0);
+        }
+        try {
+          const candidate = (
+            await invoke<string>("read_text", {
+              image: canvas.toDataURL().split(",")[1],
+            })
+          ).trim();
+          success = true;
+          const words = candidate.match(/[a-zA-ZÀ-ỹ]{3,}/g) || [];
+          const score =
+            words.reduce((sum, word) => sum + Math.min(9, word.length), 0) +
+            (/\b(cave|grotto|everfrost|duskwood|quest|cavern)\b/i.test(
+              candidate,
+            )
+              ? 22
+              : 0) -
+            2 * (candidate.match(/[^a-zA-ZÀ-ỹ0-9\s.,:!?'-]/g) || []).length;
+          if (candidate && score > best) {
+            bestText = candidate;
+            best = score;
+          }
+          if (score >= 28 && words.length >= 3) break;
+        } catch (e) {
+          err = e;
+        }
+      }
+      if (!success) throw err;
+      setText(bestText);
+      note(
+        bestText
+          ? ""
+          : "Chưa thấy chữ. Thử Alt + S và khoanh sát dòng nhiệm vụ.",
+      );
+      return bestText;
+    } catch (y) {
+      note(String(y));
+      return "";
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <React.Fragment>
+      <div
+        className="readbuttons"
+        style={{
+          flexWrap: "wrap",
+          gap: 4,
+        }}
+      >
+        <button disabled={busy} onClick={readText}>
+          {"Đọc chữ"}
+        </button>
+        <Guide image={image} text={text} read={readText} />
+        {manual && region && (
+          <button
+            disabled={busy}
+            onClick={() =>
+              lens("pin", {
+                region,
+              })
+                .then(() => note("Đã lưu vùng cho Alt + Q và tay cầm."))
+                .catch((y) => note(String(y)))
+            }
+          >
+            {"Lưu cho Alt + Q"}
+          </button>
+        )}
+        {text && (
+          <button
+            onClick={() =>
+              navigator.clipboard
+                .writeText(text)
+                .then(() => note("Đã sao chép."))
+                .catch(() => note("Chọn chữ rồi nhấn Ctrl + C."))
+            }
+          >
+            {"Sao chép"}
+          </button>
+        )}
+      </div>
+      {text && (
+        <textarea
+          aria-label="Chữ nhận dạng"
+          spellCheck={false}
+          value={text}
+          onChange={(y) => setText(y.target.value)}
+        />
+      )}
+      {status && (
+        <div className="readstatus" role="status">
+          {status}
+        </div>
+      )}
+    </React.Fragment>
+  );
+}

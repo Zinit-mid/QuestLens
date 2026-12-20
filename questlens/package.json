@@ -2,10 +2,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "node build-ui.cjs",
-    "dev": "node build-ui.cjs && vite dist --port 5173 --strictPort",
-    "build:legacy": "tsc --noEmit && vite build",
-    "dev:legacy": "vite"
+    "typecheck": "tsc --noEmit",
+    "build": "npm run typecheck && vite build && node build-ui.cjs",
+    "dev": "node build-ui.cjs && vite --port 5173 --strictPort"
   },
   "dependencies": {
     "@tauri-apps/api": "2",

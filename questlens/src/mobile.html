@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="vi">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  /><title>QuestLens · Đồng hành</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #091118;
+      color: #eef6ff;
+      font:
+        16px/1.5 system-ui,
+        sans-serif;
+    }
+    main {
+      max-width: 680px;
+      margin: auto;
+      padding: 22px 16px 56px;
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+      color: #8af2d5;
+      font-weight: 700;
+    }
+    small {
+      color: #a9bdc8;
+      font-size: 13px;
+    }
+    h1 {
+      font-size: 26px;
+      line-height: 1.2;
+      overflow-wrap: anywhere;
+      margin-bottom: 3px;
+    }
+    h2 {
+      font-size: 18px;
+      margin: 20px 0 10px;
+    }
+    img {
+      display: block;
+      width: 100%;
+      max-height: 50vh;
+      object-fit: contain;
+      background: #020607;
+      border-radius: 14px;
+      margin-top: 12px;
+    }
+    section,
+    article,
+    details {
+      border-radius: 14px;
+      background: #13212c;
+      padding: 15px;
+      margin: 12px 0;
+    }
+    a {
+      display: block;
+      padding: 12px 14px;
+      border: 1px solid #31535b;
+      border-radius: 12px;
+      margin-top: 8px;
+      text-decoration: none;
+      color: #88f0d6;
+      font-weight: 650;
+      overflow-wrap: anywhere;
+    }
+    a.primary {
+      background: #87e7cb;
+      color: #092722;
+    }
+    #ai {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+    #message {
+      color: #f2d59e;
+    }
+    #status {
+      font-size: 12px;
+    }
+    [hidden] {
+      display: none !important;
+    }
+    summary {
+      cursor: pointer;
+      color: #93f5d4;
+    }
+    input,
+    button,
+    select {
+      display: block;
+      font: inherit;
+      color: inherit;
+      border: 1px solid #406a71;
+      background: #091118;
+      border-radius: 10px;
+      padding: 10px;
+      margin: 8px 0;
+      width: 100%;
+    }
+    button {
+      color: #9cf6d8;
+    }
+    label {
+      display: block;
+      margin-top: 10px;
+    }
+  </style>
+  <main>
+    <header>◈ QuestLens <span id="status">Đang kết nối…</span></header>
+    <h1 id="name">Chờ ảnh từ PC</h1>
+    <small id="time"
+      >Chụp vùng game và bấm Chia sẻ trong QuestLens. Giữ trang này để nhận ảnh
+      tiếp theo.</small
+    >
+    <div id="shotbox" hidden>
+      <img id="shot" alt="Vùng game mới nhất" />
+      <p id="message"></p>
+      <section id="ai" hidden></section>
+      <div id="matches"></div>
+      <details>
+        <summary>Sửa từ khóa hoặc loại mục tiêu</summary>
+        <label
+          >Tên hang, nhiệm vụ hoặc mục tiêu<input
+            id="edit"
+            maxlength="140"
+            autocomplete="off"
+            placeholder="Ví dụ Frozen Soul Cave" /></label
+        ><select id="topic" aria-label="Loại mục tiêu"></select
+        ><button id="find">Lọc lại kết quả</button
+        ><small
+          >Tra danh mục và kết quả đã nhận. Để tìm mới trên YouTube, mở liên kết
+          bên dưới.</small
+        >
+      </details>
+      <div id="other"></div>
+    </div>
+  </main>
+  <!--APP-->
+</html>

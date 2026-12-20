@@ -1,4 +1,20 @@
-const fs=require('node:fs');
-fs.mkdirSync('dist',{recursive:true});
-for(const name of ['desktop.js','style.css'])fs.copyFileSync('../recovered/'+name,'dist/'+name);
-fs.writeFileSync('dist/index.html','<!doctype html><html lang="vi"><head><meta charset="utf-8"><title>QuestLens</title><link rel="stylesheet" href="/style.css"></head><body><div id="root"></div><script type="module" src="/desktop.js"></script></body></html>');
+// Single-file LAN page served directly by phone.rs, with no asset requests.
+const fs = require("node:fs");
+const ts = require("typescript");
+const template = fs.readFileSync("src/mobile.html", "utf8");
+const { outputText } = ts.transpileModule(
+  fs.readFileSync("src/mobile.ts", "utf8"),
+  {
+    compilerOptions: {
+      target: ts.ScriptTarget.ES2020,
+      module: ts.ModuleKind.None,
+    },
+  },
+);
+if (!template.includes("<!--APP-->") || /<\/script/i.test(outputText))
+  throw new Error("Invalid mobile template");
+fs.mkdirSync("dist", { recursive: true });
+fs.writeFileSync(
+  "dist/mobile.html",
+  template.replace("<!--APP-->", () => "<script>\n" + outputText + "</script>"),
+);
