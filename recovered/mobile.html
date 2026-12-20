@@ -60,7 +60,7 @@ function render(d){
 async function poll(){
  if(polling||document.hidden)return
  polling=true;const ctl=new AbortController(),t=setTimeout(()=>ctl.abort(),10000)
- try{const r=await fetch(location.pathname+'/latest?v='+encodeURIComponent(version),{cache:'no-store',signal:ctl.signal})
+ try{const base=location.pathname.replace(/\/+$/,'');const r=await fetch(base+'/latest?v='+encodeURIComponent(version),{cache:'no-store',signal:ctl.signal})
  if(!r.ok)throw Error();if(r.status!==204)render(await r.json())
  el('status').textContent='● Đã kết nối'
  }catch{el('status').textContent='Mất kết nối · Thử lại…'}finally{clearTimeout(t);polling=false}

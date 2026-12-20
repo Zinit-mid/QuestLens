@@ -39,42 +39,50 @@ fn handle(mut s: TcpStream) {
     }
     let req = String::from_utf8_lossy(&buf[..n]);
     let mut fields = req.split_ascii_whitespace();
-    if fields.next() != Some("GET") {
+    let method = fields.next().unwrap_or("");
+    if method != "GET" && method != "HEAD" {
         return;
     }
-    let path = fields.next().unwrap_or("");
-    let (token, version, data) = {
+    let raw_path = fields.next().unwrap_or("");
+    let (clean_path, query) = raw_path.split_once('?').unwrap_or((raw_path, ""));
+    let (active, token, version, data) = {
         let g = STATE.lock().unwrap();
-        (g.token.clone(), g.version, g.latest.clone())
+        (g.listener.is_some(), g.token.clone(), g.version, g.latest.clone())
     };
-    if !token.is_empty() {
-        if path == format!("/{token}") {
-            return reply(&mut s, "200 OK", "text/html", PAGE);
+    if active {
+        if clean_path == "/favicon.ico" {
+            return reply(&mut s, "204 No Content", "text/plain", "");
         }
-        if let Some(v) = path.strip_prefix(&format!("/{token}/latest?v=")) {
+        let is_root = clean_path == "/"
+            || clean_path == "/index.html"
+            || (!token.is_empty()
+                && (clean_path == format!("/{token}") || clean_path == format!("/{token}/")));
+        if is_root {
+            return reply(&mut s, "200 OK", "text/html", if method == "HEAD" { "" } else { PAGE });
+        }
+        let is_latest = clean_path == "/latest"
+            || (!token.is_empty() && clean_path == format!("/{token}/latest"));
+        if is_latest {
+            let v = query
+                .split('&')
+                .find_map(|p| p.strip_prefix("v="))
+                .unwrap_or("");
             if v == version.to_string() || (v == "empty" && data.is_none()) {
                 return reply(&mut s, "204 No Content", "application/json", "");
             }
-            return reply(
-                &mut s,
-                "200 OK",
-                "application/json",
-                data.as_ref().map(|d| d.as_str()).unwrap_or("null"),
-            );
+            let body = if method == "HEAD" {
+                ""
+            } else {
+                data.as_ref().map(|d| d.as_str()).unwrap_or("null")
+            };
+            return reply(&mut s, "200 OK", "application/json", body);
         }
     }
     reply(&mut s, "404 Not Found", "text/plain", "")
 }
 fn start(g: &mut State, t: &str) -> Result<(), String> {
-    if t.len() != 32 || !t.bytes().all(|x| x.is_ascii_hexdigit()) {
-        return Err("Liên kết không hợp lệ".into());
-    }
     if g.listener.is_some() {
-        return if g.token == t {
-            Ok(())
-        } else {
-            Err("Liên kết đã thay đổi".into())
-        };
+        return Ok(());
     }
     let ip = (|| -> std::io::Result<_> {
         let s = UdpSocket::bind("0.0.0.0:0")?;
@@ -82,13 +90,13 @@ fn start(g: &mut State, t: &str) -> Result<(), String> {
         Ok(s.local_addr()?.ip())
     })()
     .map_err(|_| "Chưa kết nối mạng nội bộ")?;
-    if !matches!(ip,IpAddr::V4(v) if v.is_private()) {
+    if !matches!(ip, IpAddr::V4(v) if v.is_private()) {
         return Err("Cần mạng riêng IPv4".into());
     }
-    let l = Arc::new(TcpListener::bind((ip, 41783)).map_err(|e| e.to_string())?);
+    let l = Arc::new(TcpListener::bind(("0.0.0.0", 41783)).map_err(|e| e.to_string())?);
     l.set_nonblocking(true).map_err(|e| e.to_string())?;
     g.token = t.into();
-    g.url = format!("http://{ip}:41783/{t}");
+    g.url = format!("http://{ip}:41783");
     g.listener = Some(l.clone());
     let weak = Arc::downgrade(&l);
     thread::spawn(move || {
@@ -98,7 +106,7 @@ fn start(g: &mut State, t: &str) -> Result<(), String> {
             let Some(server) = weak.upgrade() else { break };
             if jobs.len() < 8 {
                 if let Ok((s, addr)) = server.accept() {
-                    if matches!(addr.ip(),IpAddr::V4(v) if v.is_private()) {
+                    if matches!(addr.ip(), IpAddr::V4(v) if v.is_private() || v.is_loopback() || v.is_link_local()) {
                         jobs.push(thread::spawn(move || handle(s)))
                     }
                     continue;
@@ -177,20 +185,22 @@ mod tests {
         let t = "0123456789abcdef0123456789abcdef";
         let call = |data: Value| command(&STANDARD.encode(data.to_string())).unwrap();
         assert!(command("bad!").is_err());
-        assert!(command(&STANDARD.encode(r#"{"cmd":"start","token":"short"}"#)).is_err());
         {
             let mut s = STATE.lock().unwrap();
             s.token = t.into();
             s.listener = Some(Arc::new(TcpListener::bind("127.0.0.1:0").unwrap()));
         }
         assert!(get("/wrong").contains("404 Not Found"));
+        assert!(get("/").contains("QuestLens"));
         assert!(get(&format!("/{t}")).contains("QuestLens"));
         assert!(!call(json!({"cmd":"api","api":"mock-key"})).contains("mock-key"));
         call(json!({"cmd":"publish","token":t,"data":{"image":"img","area":"Everfrost"}}));
-        let data = get(&format!("/{t}/latest?v="));
+        let data = get("/latest?v=");
         assert!(data.contains("Everfrost") && !data.contains("mock-key"));
+        assert!(get("/latest?v=1").contains("204 No Content"));
         assert!(get(&format!("/{t}/latest?v=1")).contains("204 No Content"));
         call(json!({"cmd":"stop"}));
+        assert!(get("/").contains("404 Not Found"));
         assert!(get(&format!("/{t}")).contains("404 Not Found"));
     }
 }

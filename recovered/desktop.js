@@ -141,7 +141,7 @@ note("Đã sao chép ảnh. Nhấn Ctrl + V trên Google Lens để gửi.")
  }
  return h.jsxs(h.Fragment,{children:[button('Chia sẻ',()=>send(answer),busy),button('Tìm bằng ảnh',vision,busy),button('Hướng dẫn',()=>{mode.current=false;set(true)},busy),
  open&&h.jsxs('div',{className:'guide',children:[
- h.jsxs('div',{className:'guidehead',children:[h.jsx('strong',{children:'Hướng dẫn · Web'}),button('Quay lại',()=>set(false),busy)]}),
+ h.jsxs('div',{className:'guidehead',children:[h.jsx('strong',{className:'grow cursor-move',onMouseDown:()=>Sc.startDragging(),children:'◈　Hướng dẫn · Web'}),button('Quay lại',()=>set(false),false)]}),
  h.jsxs('div',{className:'choices',children:[h.jsx('select',{'aria-label':'Mục tiêu',value:topic,disabled:busy,onChange:e=>{choose(e.target.value);result("")},children:Object.keys(terms).map(s=>h.jsx("option",{children:s},s))}),h.jsx('input',{value:area,disabled:busy,maxLength:160,onChange:e=>{edit(e.target.value);result("")},placeholder:place(text)||'Tên địa điểm hoặc nhiệm vụ'})]}),
  h.jsx("textarea",{"aria-label":"Câu hỏi cho AI",value:question,disabled:busy,maxLength:500,rows:2,style:{boxSizing:"border-box",width:"100%",color:"#efffff",background:"#0b1a26",padding:10,borderRadius:8},placeholder:"Hỏi AI bằng tiếng Việt, ví dụ Lối vào rương nằm phía nào?",onChange:e=>{ask(e.target.value);result("")}}),
  button("Phân tích và trả lời",vision,busy),
