@@ -1,0 +1,113 @@
+use image::{codecs::png::PngEncoder, ExtendedColorType, ImageEncoder};
+use windows::{
+    core::Interface,
+    Win32::{
+        Foundation::HMODULE,
+        Graphics::{
+            Direct3D::D3D_DRIVER_TYPE_UNKNOWN,
+            Direct3D11::*,
+            Dxgi::{Common::*, *},
+        },
+    },
+};
+
+pub fn png(region: [f64; 4]) -> Result<Vec<u8>, String> {
+    let (rgb, w, h) = unsafe { read(region) }.map_err(|e| format!("DXGI • {e}"))?;
+    let mut data = Vec::new();
+    PngEncoder::new(&mut data)
+        .write_image(&rgb, w, h, ExtendedColorType::Rgb8)
+        .map_err(|e| e.to_string())?;
+    Ok(data)
+}
+// The primary monitor starts at desktop coordinate (0,0). No persistent GPU objects.
+unsafe fn read(region: [f64; 4]) -> Result<(Vec<u8>, u32, u32), Box<dyn std::error::Error>> {
+    let factory: IDXGIFactory1 = CreateDXGIFactory1()?;
+    for a in 0..16 {
+        let Ok(adapter) = factory.EnumAdapters1(a) else {
+            break;
+        };
+        for i in 0..32 {
+            let Ok(out) = adapter.EnumOutputs(i) else {
+                break;
+            };
+            let desc = out.GetDesc()?;
+            if !desc.AttachedToDesktop.as_bool()
+                || desc.DesktopCoordinates.left != 0
+                || desc.DesktopCoordinates.top != 0
+            {
+                continue;
+            }
+            if desc.Rotation != DXGI_MODE_ROTATION_IDENTITY {
+                return Err("Cần màn hình ngang chưa xoay".into());
+            }
+            let mut device = None;
+            let mut ctx = None;
+            D3D11CreateDevice(
+                &adapter.cast::<IDXGIAdapter>()?,
+                D3D_DRIVER_TYPE_UNKNOWN,
+                HMODULE::default(),
+                D3D11_CREATE_DEVICE_FLAG(0),
+                None,
+                D3D11_SDK_VERSION,
+                Some(&mut device),
+                None,
+                Some(&mut ctx),
+            )?;
+            let dev = device.ok_or("Thiếu D3D11")?;
+            let ctx = ctx.ok_or("Thiếu context")?;
+            let dup = out.cast::<IDXGIOutput1>()?.DuplicateOutput(&dev)?;
+            let mut resource = None;
+            dup.AcquireNextFrame(1200, &mut DXGI_OUTDUPL_FRAME_INFO::default(), &mut resource)?;
+            let texture: ID3D11Texture2D = resource.ok_or("Thiếu khung hình")?.cast()?;
+            let mut d = D3D11_TEXTURE2D_DESC::default();
+            texture.GetDesc(&mut d);
+            if d.Format != DXGI_FORMAT_B8G8R8A8_UNORM {
+                return Err("Định dạng điểm ảnh chưa hỗ trợ".into());
+            }
+            let [left, top, right, bottom] = super::crop(region, d.Width, d.Height)?;
+            let (w, h) = (right - left, bottom - top);
+            let mut stage = None;
+            d.Width = w;
+            d.Height = h;
+            d.Usage = D3D11_USAGE_STAGING;
+            d.BindFlags = 0;
+            d.MiscFlags = 0;
+            d.CPUAccessFlags = D3D11_CPU_ACCESS_READ.0 as u32;
+            dev.CreateTexture2D(&d, None, Some(&mut stage))?;
+            let stage = stage.ok_or("Không cấp được vùng nhớ")?;
+            ctx.CopySubresourceRegion(
+                &stage,
+                0,
+                0,
+                0,
+                0,
+                &texture,
+                0,
+                Some(&D3D11_BOX {
+                    left,
+                    top,
+                    right,
+                    bottom,
+                    front: 0,
+                    back: 1,
+                }),
+            );
+            dup.ReleaseFrame()?;
+            let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
+            ctx.Map(&stage, 0, D3D11_MAP_READ, 0, Some(&mut mapped))?;
+            let mut rgb = Vec::with_capacity((w * h * 3) as usize);
+            for y in 0..h {
+                let row = std::slice::from_raw_parts(
+                    (mapped.pData as *const u8).add(y as usize * mapped.RowPitch as usize),
+                    w as usize * 4,
+                );
+                for px in row.chunks_exact(4) {
+                    rgb.extend_from_slice(&[px[2], px[1], px[0]])
+                }
+            }
+            ctx.Unmap(&stage, 0);
+            return Ok((rgb, w, h));
+        }
+    }
+    Err("Không tìm thấy màn hình chính".into())
+}

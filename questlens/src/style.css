@@ -1,0 +1,190 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+body {
+  background: #0c1018;
+  color: #edf2f9;
+  font:
+    16px "Segoe UI",
+    sans-serif;
+}
+aside {
+  background: #121824;
+  border-right: 1px solid #263141;
+}
+button {
+  padding: 14px 16px;
+  text-align: left;
+  border-radius: 10px;
+  font-weight: 600;
+  color: #c3cddd;
+}
+button:hover,
+button[aria-pressed="true"] {
+  background: #1b353a;
+  color: #80edd0;
+}
+small,
+strong {
+  color: #76e1c3;
+  letter-spacing: 1px;
+  font-weight: 650;
+}
+small {
+  font-size: 12px;
+}
+h1 {
+  font-size: clamp(30px, 4vw, 48px);
+  font-weight: 700;
+  margin: 14px 0 22px;
+}
+section,
+.panel {
+  padding: 28px;
+  border: 1px solid #293548;
+  border-radius: 18px;
+  background: #161e2b;
+}
+.hero {
+  background:
+    radial-gradient(circle at 95% 0, #255555, transparent 65%), #172532;
+  padding: 42px 32px;
+}
+p {
+  color: #b7c5d8;
+  line-height: 1.65;
+  margin: 10px 0;
+  font-weight: 400;
+  max-width: 55ch;
+}
+h2,
+.panel {
+  font-size: 19px;
+  font-weight: 600;
+}
+.panel p {
+  font-size: 16px;
+}
+.primary {
+  background: #7ee3c7;
+  color: #102a26;
+}
+.primary:hover {
+  background: #a4f8df;
+  color: #102a26;
+}
+
+h1 {
+  font-size: 34px;
+}
+nav,
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+nav {
+  margin-bottom: 18px;
+}
+nav button,
+.panel {
+  padding: 15px;
+}
+.panel {
+  font-size: 16px;
+}
+input,
+select {
+  background: #0c141f;
+  border: 1px solid #394957;
+  padding: 9px;
+  border-radius: 8px;
+  accent-color: #75e7cc;
+  max-width: 100%;
+}
+button:disabled {
+  opacity: 0.5;
+}
+button {
+  overflow-wrap: anywhere;
+}
+button:focus-visible {
+  outline: 2px solid #7ee3c7;
+}
+select {
+  min-width: 100px;
+}
+label input {
+  flex: 1;
+}
+.chip,
+.key {
+  background: #0d1521;
+  border-radius: 8px;
+  text-align: center;
+  padding: 9px;
+  font-size: 14px;
+}
+.chip[aria-pressed="true"],
+.on {
+  background: #78e1c4;
+  color: #112029;
+}
+.stick {
+  width: 96px;
+  height: 96px;
+  background: radial-gradient(circle, #24384b, #0a111a);
+  border: 2px solid #426175;
+  border-radius: 50%;
+  position: relative;
+  margin: 8px auto;
+}
+.stick i {
+  position: absolute;
+  width: 20px;
+  height: 20px;
+  background: #7fe8ce;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+}
+progress {
+  width: 100px;
+  accent-color: #7ee3c7;
+}
+.overlay {
+  background: transparent;
+  overflow: hidden;
+  user-select: none;
+}
+.hud {
+  background: #0b1421e8;
+  height: 100vh;
+  padding: 8px 16px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.hud img {
+  object-fit: contain;
+  min-height: 0;
+  width: 100%;
+  flex: 1;
+}
+.hud button {
+  font-size: 14px;
+}
+.selectbox {
+  position: fixed;
+  inset: 0;
+  background: #0001;
+  cursor: crosshair;
+  touch-action: none;
+  display: grid;
+  place-items: center;
+}
+.selectbox b {
+  background: #0c1628e6;
+  padding: 15px 24px;
+  border-radius: 10px;
+}

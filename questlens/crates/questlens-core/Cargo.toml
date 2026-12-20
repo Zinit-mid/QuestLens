@@ -1,0 +1,8 @@
+[package]
+name="questlens-core"
+edition="2021"
+version="0.1.0"
+
+[target.'cfg(windows)'.dependencies]
+windows={version="0.62",features=["Win32_Graphics_Direct3D11","Win32_Graphics_Dxgi_Common","Win32_Graphics_Direct3D","Win32_Graphics_Gdi"]}
+image={version="0.25",default-features=false,features=["png"]}
