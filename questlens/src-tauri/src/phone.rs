@@ -160,3 +160,37 @@ pub fn command(encoded: &str) -> Result<String, String> {
     }
     Ok(json!({"url":g.url,"api":!g.key.is_empty()}).to_string())
 }
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn get(path: &str) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        write!(client, "GET {path} HTTP/1.1\r\nHost: localhost\r\n\r\n").unwrap();
+        handle(listener.accept().unwrap().0);
+        let mut out = String::new();
+        client.read_to_string(&mut out).unwrap();
+        out
+    }
+    #[test]
+    fn share_and_revoke() {
+        let t = "0123456789abcdef0123456789abcdef";
+        let call = |data: Value| command(&STANDARD.encode(data.to_string())).unwrap();
+        assert!(command("bad!").is_err());
+        assert!(command(&STANDARD.encode(r#"{"cmd":"start","token":"short"}"#)).is_err());
+        {
+            let mut s = STATE.lock().unwrap();
+            s.token = t.into();
+            s.listener = Some(Arc::new(TcpListener::bind("127.0.0.1:0").unwrap()));
+        }
+        assert!(get("/wrong").contains("404 Not Found"));
+        assert!(get(&format!("/{t}")).contains("QuestLens"));
+        assert!(!call(json!({"cmd":"api","api":"mock-key"})).contains("mock-key"));
+        call(json!({"cmd":"publish","token":t,"data":{"image":"img","area":"Everfrost"}}));
+        let data = get(&format!("/{t}/latest?v="));
+        assert!(data.contains("Everfrost") && !data.contains("mock-key"));
+        assert!(get(&format!("/{t}/latest?v=1")).contains("204 No Content"));
+        call(json!({"cmd":"stop"}));
+        assert!(get(&format!("/{t}")).contains("404 Not Found"));
+    }
+}

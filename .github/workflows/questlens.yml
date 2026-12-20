@@ -1,8 +1,8 @@
 name: QuestLens Windows
 on:
   push:
-    branches: [main]
-    paths: ['questlens/src/**', 'questlens/src-tauri/**', 'questlens/crates/**', 'src/**', 'vendor/**', '.github/workflows/questlens.yml']
+    branches: [main, restore-031]
+    paths: ['questlens/**', 'recovered/**', 'src/**', 'vendor/**', '.github/workflows/questlens.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -21,19 +21,29 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: questlens
-      - run: npm ci && npm run build
-      - run: cargo test --locked --workspace
+      - run: node --check ../recovered/desktop.js && npm run build
+      - name: Validate embedded Windows PowerShell scripts
+        shell: powershell
+        run: |
+          Get-ChildItem src-tauri/scripts/*.ps1 | ForEach-Object {
+            $source = [IO.File]::ReadAllText($_.FullName)
+            [void][scriptblock]::Create($source)
+          }
+      - run: cargo test --locked --workspace --features questlens/custom-protocol
       - run: cargo build --locked --workspace --release --features questlens/custom-protocol
       - run: |
           New-Item -ItemType Directory package
           Copy-Item target/release/QuestLens.exe package/
           if (Test-Path target/release/WebView2Loader.dll) { Copy-Item target/release/WebView2Loader.dll package/ }
+          $v = (Get-Item package/QuestLens.exe).VersionInfo.ProductVersion
+          if ($v -ne (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version) { throw "Wrong PE version $v" }
+          Copy-Item README.md package/
           $p = Start-Process package/QuestLens.exe -PassThru
           Start-Sleep 8
           if ($p.HasExited -or !$p.MainWindowHandle) { throw "Hub startup failed" }
           Stop-Process -Id $p.Id
       - uses: actions/upload-artifact@v4
         with:
-          name: QuestLens-source-0.2.0-Windows-x64
+          name: QuestLens-source-0.3.1-Windows-x64
           path: questlens/package
           if-no-files-found: error

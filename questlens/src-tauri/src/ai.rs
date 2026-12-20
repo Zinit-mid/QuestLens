@@ -279,3 +279,35 @@ mod tests {
         assert!(endpoints("../keys").is_err());
     }
 }
+
+#[cfg(test)]
+#[test]
+fn dpapi_round_trip() {
+    let dir = std::env::temp_dir().join(format!(
+        "QuestLens-test-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    fs::create_dir(&dir).unwrap();
+    let file = dir.join("test.dpapi");
+    let mut pool = Pool::default();
+    pool.add("saved-test-001", true).unwrap();
+    pool.add("session-test-002", false).unwrap();
+    pool.add("saved-test-003", true).unwrap();
+    pool.active = 3;
+    pool.save(&file).unwrap();
+    let raw = fs::read(&file).unwrap();
+    assert!(!String::from_utf8_lossy(&raw).contains("saved-test"));
+    let restored = Pool::load(&file).unwrap();
+    assert_eq!(restored.slots.len(), 2);
+    assert_eq!(restored.slots[0].key, "saved-test-003");
+    assert_eq!(restored.slots[1].key, "saved-test-001");
+    fs::write(&file, b"invalid").unwrap();
+    assert!(Pool::load(&file).is_err());
+    assert_eq!(fs::read(&file).unwrap(), b"invalid");
+    fs::remove_file(file).unwrap();
+    fs::remove_dir(dir).unwrap();
+}

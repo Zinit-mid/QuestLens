@@ -136,3 +136,20 @@ unsafe fn read(region: [f64; 4]) -> Result<(Vec<u8>, u32, u32), Box<dyn std::err
     }
     Err("Không tìm thấy màn hình chính".into())
 }
+
+#[cfg(test)]
+#[test]
+fn frozen_selection_matches_pixels() {
+    let mut rgb = vec![0; 8 * 8 * 3];
+    for y in 4..8 {
+        for x in 0..4 {
+            rgb[(8 * y + x) * 3] = 255
+        }
+    }
+    let frame = Frame(rgb, 8, 8);
+    let png = frame.crop([0., 0.5, 0.5, 0.5]).unwrap();
+    let pixels = image::load_from_memory(&png).unwrap().to_rgb8();
+    assert_eq!(pixels.dimensions(), (4, 4));
+    assert!(pixels.pixels().all(|p| p.0 == [255, 0, 0]));
+    assert!(frame.crop([0.5, 0., 0.5, 0.5]).is_err());
+}

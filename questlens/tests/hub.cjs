@@ -20,6 +20,24 @@ const { chromium } = require("playwright"),
           transformCallback: () => 1,
           invoke: async (op, v) => {
             if (v?.cmd !== "status") calls.push([op, v]);
+            if (op === "lens" && ["background", "preview"].includes(v.cmd)) {
+              const canvas = document.createElement("canvas");
+              canvas.width = 360;
+              canvas.height = 150;
+              canvas.getContext("2d").fillText("Frostclaw Cave", 10, 20);
+              return { image: canvas.toDataURL().split(",")[1], manual: true, region: [0,0,0.5,0.5] };
+            }
+            if (op === "ai_key") return { active: 1, slots: [1,2].map(id => ({id,hint:"demo",pause:0})) };
+            if (op === "vision") {
+              if (v.slot === 1) throw "QUOTA:429";
+              return { choices: [{ message: { content: "Hướng dẫn mẫu\nKIND: Rương\nTARGET: Frostclaw Cave" } }] };
+            }
+            if (op === "read_text") {
+              if (!v.image.startsWith("WEB:")) return "Frostclaw Cave";
+              const req = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(v.image.slice(4)),x=>x.charCodeAt(0))));
+              if (req.cmd === "publish") window.shared = req.data;
+              return JSON.stringify({url:"http://localhost/test",missing:true});
+            }
             if (op === "pad") {
               if (v.cmd === "load")
                 return {
@@ -64,7 +82,8 @@ const { chromium } = require("playwright"),
           },
         };
       }, label);
-      await p.goto("http://localhost:5178");
+      await p.goto("http://127.0.0.1:5178");
+      await p.evaluate(()=>localStorage.setItem("ql-web-token","0".repeat(32)));
       if (label === "main") {
         const click = (x) =>
           p.getByRole("button", { name: x, exact: true }).first().click();
@@ -102,6 +121,11 @@ const { chromium } = require("playwright"),
           [0.25, 0.25, 0.25, 0.25],
         );
       } else {
+        await p.getByText("Tìm bằng ảnh", {exact:true}).click();
+        await p.waitForFunction(()=>window.shared?.area === "Frostclaw Cave");
+        assert.equal(await p.evaluate(()=>window.shared.topic),"Rương");
+        assert.deepEqual(await p.evaluate(()=>calls.filter(([op])=>op==="vision").map(([,v])=>v.slot)),[1,2]);
+        await p.getByText("Quay lại",{exact:true}).click();
         await p.getByText("Đóng ×").click();
       }
       console.log(label, "PASS");
