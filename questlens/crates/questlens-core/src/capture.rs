@@ -13,9 +13,34 @@ use windows::{
 
 pub fn png(region: [f64; 4]) -> Result<Vec<u8>, String> {
     let (rgb, w, h) = unsafe { read(region) }.map_err(|e| format!("DXGI • {e}"))?;
+    encode(&rgb, w, h)
+}
+pub struct Frame(Vec<u8>, u32, u32);
+impl Frame {
+    pub fn freeze() -> Result<Self, String> {
+        let (data, w, h) = unsafe { read([0., 0., 1., 1.]) }.map_err(|e| format!("DXGI • {e}"))?;
+        Ok(Self(data, w, h))
+    }
+    pub fn background(&self) -> Result<Vec<u8>, String> {
+        encode(&self.0, self.1, self.2)
+    }
+    pub fn crop(&self, r: [f64; 4]) -> Result<Vec<u8>, String> {
+        let [x, y, right, bottom] = super::crop(r, self.1, self.2)?;
+        let mut data = Vec::new();
+        for row in y..bottom {
+            let start = (row * self.1 + x) as usize * 3;
+            data.extend_from_slice(&self.0[start..start + 3 * (right - x) as usize]);
+        }
+        encode(&data, right - x, bottom - y)
+    }
+}
+fn encode(rgb: &[u8], w: u32, h: u32) -> Result<Vec<u8>, String> {
+    if rgb.iter().all(|&x| x <= 2) {
+        return Err("Ảnh đen. Chuyển game sang cửa sổ không viền rồi chụp lại.".into());
+    }
     let mut data = Vec::new();
     PngEncoder::new(&mut data)
-        .write_image(&rgb, w, h, ExtendedColorType::Rgb8)
+        .write_image(rgb, w, h, ExtendedColorType::Rgb8)
         .map_err(|e| e.to_string())?;
     Ok(data)
 }

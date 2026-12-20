@@ -1,4 +1,16 @@
 use base64::Engine;
+use questlens_core::capture::Frame;
+fn preset(app: &AppHandle) -> std::path::PathBuf {
+    config(app).with_file_name("region.json")
+}
+fn region(app: &AppHandle) -> [f64; 4] {
+    std::fs::read(preset(app))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .filter(|r| questlens_core::crop(*r, 1920, 1080).is_ok())
+        .unwrap_or([0., 0.46, 0.32, 0.54])
+}
+
 use questlens_core::valid;
 use serde_json::{json, Value};
 use std::{
@@ -17,6 +29,7 @@ pub struct Lens {
     masks: Arc<[AtomicU16; 3]>,
     issues: Arc<Mutex<Vec<String>>>,
     preview: Mutex<Value>,
+    frame: Mutex<Option<Frame>>,
 }
 enum Action {
     Quick,
@@ -48,6 +61,7 @@ pub fn setup(app: &AppHandle) {
         tx: tx.clone(),
         masks: masks.clone(),
         issues: issues.clone(),
+        frame: Mutex::new(None),
         preview: Mutex::new(Value::Null),
     });
     let mut held = [false; 3];
@@ -100,6 +114,27 @@ pub fn lens(
 ) -> Result<Value, String> {
     match cmd.as_str() {
         "preview" => return Ok(state.preview.lock().unwrap().clone()),
+        "background" => {
+            let guard = state.frame.lock().unwrap();
+            let png = guard.as_ref().ok_or("Không có ảnh")?.background()?;
+            return Ok(json!({"image":base64::engine::general_purpose::STANDARD.encode(png)}));
+        }
+        "pin" => {
+            let r = region.ok_or("Thiếu vùng chọn")?;
+            questlens_core::crop(r, 1920, 1080)?;
+            let p = preset(&app);
+            std::fs::create_dir_all(p.parent().unwrap())
+                .and_then(|_| std::fs::write(p, json!(r).to_string()))
+                .map_err(|e| e.to_string())?;
+            return Ok(Value::Null);
+        }
+        "reset_region" => {
+            let p = preset(&app);
+            if p.exists() {
+                std::fs::remove_file(p).map_err(|e| e.to_string())?
+            }
+            return Ok(Value::Null);
+        }
         "settings" => {
             return Ok(
                 json!({"buttons":state.masks.each_ref().map(|m|m.load(Ordering::Relaxed)),"issues":*state.issues.lock().unwrap()}),
@@ -144,13 +179,34 @@ fn run(app: &AppHandle, cmd: Action) -> tauri::Result<()> {
     if let Some(w) = hud.as_ref() {
         w.hide()?
     }
+    let state = app.state::<Lens>();
+    let old = state.frame.lock().unwrap().take();
     if matches!(cmd, Action::Close) || (visible && matches!(cmd, Action::Toggle)) {
         if let Some(w) = hud {
             w.destroy()?
         }
         return Ok(());
     }
-    if matches!(cmd, Action::Select) {
+    let capture_error = if matches!(cmd, Action::Select | Action::Quick) {
+        if let Some(main) = app.get_webview_window("main") {
+            main.hide()?
+        }
+        thread::sleep(Duration::from_millis(160));
+        if matches!(cmd, Action::Select) {
+            match Frame::freeze() {
+                Ok(f) => {
+                    *state.frame.lock().unwrap() = Some(f);
+                    None
+                }
+                Err(e) => Some(e),
+            }
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+    if matches!(cmd, Action::Select) && capture_error.is_none() {
         let w = WebviewWindowBuilder::new(app, "selector", WebviewUrl::App("index.html".into()))
             .visible(false)
             .decorations(false)
@@ -169,14 +225,24 @@ fn run(app: &AppHandle, cmd: Action) -> tauri::Result<()> {
         return Ok(());
     }
     if !matches!(cmd, Action::Toggle) {
-        thread::sleep(Duration::from_millis(150));
+        let manual = matches!(cmd, Action::Crop(_));
         let r = if let Action::Crop(r) = cmd {
             r
         } else {
-            [0.65, 0.10, 0.35, 0.35]
+            region(app)
         };
-        let value = match questlens_core::capture::png(r) {
-            Ok(bytes) => json!({"image":base64::engine::general_purpose::STANDARD.encode(bytes)}),
+        let bytes = if let Some(e) = capture_error {
+            Err(e)
+        } else if manual {
+            old.ok_or_else(|| "Hãy chụp lại".to_owned())
+                .and_then(|f| f.crop(r))
+        } else {
+            questlens_core::capture::png(r)
+        };
+        let value = match bytes {
+            Ok(bytes) => {
+                json!({"image":base64::engine::general_purpose::STANDARD.encode(bytes),"manual":manual,"region":r})
+            }
             Err(e) => json!({"error":e}),
         };
         *app.state::<Lens>().preview.lock().unwrap() = value;
@@ -186,7 +252,7 @@ fn run(app: &AppHandle, cmd: Action) -> tauri::Result<()> {
         w.show()?
     } else {
         WebviewWindowBuilder::new(app, "hud", WebviewUrl::App("index.html".into()))
-            .inner_size(430., 350.)
+            .inner_size(510., 470.)
             .position(30., 75.)
             .transparent(true)
             .shadow(false)
