@@ -5,7 +5,7 @@ on:
     paths: ['questlens/**', 'src/**', 'vendor/**', '.github/workflows/questlens.yml']
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 jobs:
   build:
     runs-on: windows-latest
@@ -34,19 +34,47 @@ jobs:
           }
       - run: cargo test --locked --workspace --features questlens/custom-protocol
       - run: cargo build --locked --workspace --release --features questlens/custom-protocol
-      - run: |
-          New-Item -ItemType Directory package
+      - name: Package and verify Windows executable
+        id: pkg
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory -Force package | Out-Null
           Copy-Item target/release/QuestLens.exe package/
           if (Test-Path target/release/WebView2Loader.dll) { Copy-Item target/release/WebView2Loader.dll package/ }
+          $cfgVersion = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
           $v = (Get-Item package/QuestLens.exe).VersionInfo.ProductVersion
-          if ($v -ne (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version) { throw "Wrong PE version $v" }
+          if ($v -ne $cfgVersion) { throw "Wrong PE version $v (expected $cfgVersion)" }
           Copy-Item README.md package/
+          if (Test-Path HUONG-DAN.md) { Copy-Item HUONG-DAN.md package/ }
           $p = Start-Process package/QuestLens.exe -PassThru
           Start-Sleep 8
           if ($p.HasExited -or !$p.MainWindowHandle) { throw "Hub startup failed" }
           Stop-Process -Id $p.Id
+          $zipName = "QuestLens-$cfgVersion-Windows-x64.zip"
+          Compress-Archive -Path package/* -DestinationPath $zipName -Force
+          $hash = (Get-FileHash $zipName -Algorithm SHA256).Hash.ToLower()
+          @{ app = "QuestLens"; version = $cfgVersion; sha256 = $hash } | ConvertTo-Json | Set-Content -Encoding UTF8 release-update.json
+          "version=$cfgVersion" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "zip=$zipName" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
       - uses: actions/upload-artifact@v4
         with:
-          name: QuestLens-source-0.3.1-Windows-x64
-          path: questlens/package
+          name: QuestLens-${{ steps.pkg.outputs.version }}-Windows-x64
+          path: |
+            questlens/package
+            questlens/${{ steps.pkg.outputs.zip }}
+            questlens/release-update.json
           if-no-files-found: error
+      - name: Publish GitHub Release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: powershell
+        run: |
+          $tag = "v${{ steps.pkg.outputs.version }}"
+          $zip = "${{ steps.pkg.outputs.zip }}"
+          Copy-Item release-update.json update.json -Force
+          if (gh release view $tag 2>$null) {
+            gh release upload $tag $zip update.json --clobber
+          } else {
+            gh release create $tag $zip update.json --title "QuestLens ${{ steps.pkg.outputs.version }}" --notes "Automated Windows x64 build for QuestLens ${{ steps.pkg.outputs.version }}."
+          }

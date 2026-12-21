@@ -120,28 +120,24 @@
       >Chụp vùng game và bấm Chia sẻ trong QuestLens. Giữ trang này để nhận ảnh
       tiếp theo.</small
     >
+    <section id="searchbox">
+      <label
+        >Tìm hang, nhiệm vụ hoặc mục tiêu<input
+          id="edit"
+          maxlength="140"
+          autocomplete="off"
+          placeholder="Ví dụ Frozen Soul Cave"
+      /></label>
+      <select id="topic" aria-label="Loại mục tiêu"></select>
+      <button id="find">Tìm kiếm</button>
+    </section>
     <div id="shotbox" hidden>
       <img id="shot" alt="Vùng game mới nhất" />
-      <p id="message"></p>
-      <section id="ai" hidden></section>
-      <div id="matches"></div>
-      <details>
-        <summary>Sửa từ khóa hoặc loại mục tiêu</summary>
-        <label
-          >Tên hang, nhiệm vụ hoặc mục tiêu<input
-            id="edit"
-            maxlength="140"
-            autocomplete="off"
-            placeholder="Ví dụ Frozen Soul Cave" /></label
-        ><select id="topic" aria-label="Loại mục tiêu"></select
-        ><button id="find">Lọc lại kết quả</button
-        ><small
-          >Tra danh mục và kết quả đã nhận. Để tìm mới trên YouTube, mở liên kết
-          bên dưới.</small
-        >
-      </details>
-      <div id="other"></div>
     </div>
+    <p id="message"></p>
+    <section id="ai" hidden></section>
+    <div id="matches"></div>
+    <div id="other"></div>
   </main>
   <!--APP-->
 </html>

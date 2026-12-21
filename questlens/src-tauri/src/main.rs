@@ -75,6 +75,7 @@ fn main() {
         ])
         .setup(|app| {
             lens::setup(app.handle());
+            phone::autostart();
             let menu = MenuBuilder::new(app)
                 .text("home", "Mở QuestLens")
                 .text("controller", "Tay Cầm Việt")

@@ -270,14 +270,23 @@ function search(d: SharedShot) {
   );
   add(other, "Tìm bài hướng dẫn ↗", "https://www.google.com/search?q=" + q);
 }
-el("find").onclick = () => {
-  if (current) {
-    const d = { ...current, area: el("edit").value, topic: el("topic").value };
-    el("name").textContent = d.area;
-    el("ai").hidden = true;
-    search(d);
+function runManualSearch() {
+  const area = el("edit").value.trim();
+  const topic = el("topic").value;
+  const d: SharedShot = current
+    ? { ...current, area, topic }
+    : { version: "", time: Date.now(), image: "", area, topic };
+  el("name").textContent = area || "Chờ ảnh từ PC";
+  el("ai").hidden = true;
+  search(d);
+}
+el("find").onclick = runManualSearch;
+el("edit").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    runManualSearch();
   }
-};
+});
 function render(d: SharedShot | null) {
   if (!d) {
     current = null;

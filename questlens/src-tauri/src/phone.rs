@@ -118,6 +118,11 @@ fn start(g: &mut State, t: &str) -> Result<(), String> {
     });
     Ok(())
 }
+pub fn autostart() {
+    if let Ok(mut g) = STATE.lock() {
+        let _ = start(&mut g, "");
+    }
+}
 pub fn command(encoded: &str) -> Result<String, String> {
     let mut d: Value =
         serde_json::from_slice(&STANDARD.decode(encoded).map_err(|_| "Dữ liệu web lỗi")?)
