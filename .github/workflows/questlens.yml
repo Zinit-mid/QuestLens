@@ -8,7 +8,6 @@ permissions:
   contents: write
 jobs:
   build:
-    if: "!startsWith(github.event.head_commit.message, 'Repair 0.4.0 manifest')"
     runs-on: windows-latest
     defaults:
       run:
@@ -90,34 +89,3 @@ jobs:
           git add -f -- Cargo.lock update.json "${{ steps.pkg.outputs.zip }}"
           git commit -m "Bridge QuestLens 0.3.2 to 0.4.0 and lock Steam dependencies [skip ci]"
           git push origin HEAD:main
-  repair:
-    if: github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Repair 0.4.0 manifest')
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Validate legacy download and repair release metadata
-        shell: powershell
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          $ProgressPreference='SilentlyContinue'
-          $base='https://raw.githubusercontent.com/Zinit-mid/QuestLens/main/questlens'
-          $zip='QuestLens-0.4.0-Windows-x64.zip'
-          $t=[DateTime]::UtcNow.Ticks
-          Invoke-WebRequest -UseBasicParsing "$base/update.json?t=$t" -OutFile update.json
-          node -e "const m=JSON.parse(require('fs').readFileSync('update.json','utf8')); if(m.version!=='0.4.0'||m.app!=='QuestLens')process.exit(1)"
-          if ($LASTEXITCODE) {throw 'Not plain UTF8 JSON'}
-          $m=Invoke-RestMethod "$base/update.json?t=$t"
-          if($m.app -cne 'QuestLens' -or [version]$m.version -le [version]'0.3.2'){throw 'Legacy metadata failed'}
-          Invoke-WebRequest -UseBasicParsing "$base/$zip" -OutFile $zip
-          Expand-Archive $zip -DestinationPath verify
-          if((Get-Item verify/QuestLens.exe).VersionInfo.ProductVersion -ne '0.4.0'){throw 'Incorrect PE version'}
-          gh release download v0.4.0 -p $zip -D release
-          if ($LASTEXITCODE) {throw 'Download failed'}
-          foreach($p in @($zip,"release/$zip","questlens/$zip")){
-            if((Get-FileHash $p -Algorithm SHA256).Hash -ne $m.sha256){throw "Digest mismatch $p"}
-          }
-          gh release upload v0.4.0 update.json --clobber
-          if ($LASTEXITCODE) {throw 'Upload failed'}
-          gh release download v0.4.0 -p update.json -D release
-          if ((Get-FileHash release/update.json).Hash -ne (Get-FileHash update.json).Hash){throw 'Release manifest mismatch'}
