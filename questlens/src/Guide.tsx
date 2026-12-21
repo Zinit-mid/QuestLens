@@ -309,6 +309,17 @@ export function Guide({
     );
     trigger((x) => x + 1);
   }
+  function translateVi() {
+    ask(
+      "Dịch toàn bộ chữ, hội thoại hoặc mô tả nhiệm vụ trong ảnh sang tiếng Việt tự nhiên, ngắn gọn. Giữ nguyên tên riêng địa danh hoặc nhân vật.",
+    );
+    mode.current = true;
+    set(true);
+    note(
+      "Đang dịch ảnh sang tiếng Việt bằng AI. Khi web đang bật, bản dịch sẽ tự gửi sang iPad/điện thoại.",
+    );
+    trigger((x) => x + 1);
+  }
   React.useEffect(() => {
     if (open && auto && details.current) details.current.open = true;
   }, [open, auto]);
@@ -317,13 +328,7 @@ export function Guide({
     if (!value || !mode.current || !live.current) return;
     mode.current = false;
     try {
-      const saved = localStorage.getItem("ql-web-token");
-      if (
-        (await call("status")).url &&
-        saved &&
-        saved === localStorage.getItem("ql-web-token")
-      )
-        await send(value);
+      if ((await call("status")).url) await send(value);
       else note("Đã phân tích ảnh. Bấm Chia sẻ để mở trang điện thoại.");
     } catch (e) {
       note(String(e));
@@ -475,6 +480,7 @@ export function Guide({
   return (
     <React.Fragment>
       {button("Chia sẻ", () => send(answer), busy)}
+      {button("Dịch tiếng Việt", translateVi, busy)}
       {button("Tìm bằng ảnh", vision, busy)}
       {button(
         "Hướng dẫn",

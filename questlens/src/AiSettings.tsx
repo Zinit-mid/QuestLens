@@ -49,6 +49,8 @@ export function AiSettings({
     [paidBackup, allowBackup] = React.useState(false),
     [status, notify] = React.useState(""),
     [paidPrimary, allowPrimary] = React.useState(false),
+    [ollamaModels, setOllamaModels] = React.useState<string[]>([]),
+    [scanningOllama, setScanningOllama] = React.useState(false),
     provider = Object.hasOwn(providers, setting("provider", "router"))
       ? setting("provider", "router")
       : "router",
@@ -483,7 +485,69 @@ export function AiSettings({
       </button>
       <p>{config.tip}</p>
       {provider === "ollama" && (
-        <p>{"Ollama chạy trên PC, không cần khóa API."}</p>
+        <React.Fragment>
+          <p>{"Ollama chạy trên PC, không cần khóa API."}</p>
+          <button
+            type="button"
+            disabled={scanningOllama}
+            onClick={async () => {
+              setScanningOllama(true);
+              notify("Đang quét danh sách model Ollama trên PC…");
+              try {
+                const res = await fetch("http://127.0.0.1:11434/api/tags");
+                if (!res.ok) throw Error("HTTP " + res.status);
+                const data = (await res.json()) as {
+                  models?: Array<{ name?: string }>;
+                };
+                const list = (data.models || [])
+                  .map((m) => String(m.name || "").trim())
+                  .filter(Boolean);
+                setOllamaModels(list);
+                if (list.length === 0) {
+                  notify("Ollama đang chạy nhưng chưa cài model nào.");
+                } else {
+                  notify("Tìm thấy " + list.length + " model Ollama trên PC.");
+                }
+              } catch {
+                setOllamaModels([]);
+                notify(
+                  "Không kết nối được Ollama tại 127.0.0.1:11434. Hãy bật Ollama trên PC trước.",
+                );
+              } finally {
+                setScanningOllama(false);
+              }
+            }}
+          >
+            {scanningOllama
+              ? "Đang quét Ollama…"
+              : "Quét model Ollama trên PC"}
+          </button>
+          {ollamaModels.length > 0 && (
+            <label>
+              {"Chọn nhanh model đã cài"}
+              <select
+                value={
+                  ollamaModels.includes(setting("ollama.model", config.model))
+                    ? setting("ollama.model", config.model)
+                    : ""
+                }
+                onChange={(event) => {
+                  if (!event.target.value) return;
+                  reset();
+                  saveSetting("ollama.model", event.target.value);
+                  notify("Đã chọn model Ollama: " + event.target.value);
+                }}
+              >
+                <option value="">{"— Chọn model —"}</option>
+                {ollamaModels.map((name) => (
+                  <option value={name} key={name}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+        </React.Fragment>
       )}
       {provider !== "ollama" && (
         <React.Fragment>
