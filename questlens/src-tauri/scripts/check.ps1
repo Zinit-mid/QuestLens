@@ -4,7 +4,7 @@ $ProgressPreference='SilentlyContinue'
 $stage=$null
 try {
  [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12
- $base='https://raw.githubusercontent.com/Zinit-mid/QuestLens/main/questlens'
+ $base='https://github.com/Zinit-mid/QuestLens/releases/latest/download'
  $m=Invoke-RestMethod -Uri "$base/update.json?t=$([DateTime]::UtcNow.Ticks)" -TimeoutSec 25
  $v=[string]$m.version
  if ($m.app -cne 'QuestLens' -or $v -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$' -or $m.sha256 -notmatch '^[a-fA-F0-9]{64}$'){throw 'Thông tin cập nhật không hợp lệ.'}

@@ -60,7 +60,6 @@ const shot = {
         await p.locator("#matches a").first().getAttribute("href"),
         /605s/,
       );
-      await p.locator("summary").click();
       await p.locator("#edit").fill("Frozen Soul Cave");
       await p.locator("#find").click();
       assert.match(
