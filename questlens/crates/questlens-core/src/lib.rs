@@ -2,6 +2,7 @@
 pub enum Page {
     Home,
     Controller,
+    Steam,
     Settings,
 }
 impl Page {
@@ -9,6 +10,7 @@ impl Page {
         match id {
             "home" => Some(Self::Home),
             "controller" => Some(Self::Controller),
+            "steam" => Some(Self::Steam),
             "settings" => Some(Self::Settings),
             _ => None,
         }
@@ -16,6 +18,7 @@ impl Page {
 }
 #[test]
 fn routes() {
+    assert_eq!(Page::from_menu("steam"), Some(Page::Steam));
     assert_eq!(Page::from_menu("controller"), Some(Page::Controller));
     assert_eq!(Page::from_menu("exit"), None);
 }

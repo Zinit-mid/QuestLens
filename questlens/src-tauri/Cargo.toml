@@ -1,6 +1,6 @@
 [package]
 name="questlens"
-version="0.3.1"
+version="0.4.0"
 edition="2021"
 
 [[bin]]
@@ -17,6 +17,11 @@ windows-sys={version="0.59",features=["Win32_UI_Input_KeyboardAndMouse","Win32_U
 tauri={version="2",features=["tray-icon"]}
 questlens-core={path="../crates/questlens-core"}
 tay-cam-viet={path="../crates/tay-cam-viet"}
+
+tokio={version="1",features=["net","time","rt"]}
+reqwest={version="0.12",features=["json","gzip"]}
+rusqlite={version="0.33",features=["bundled"]}
+hickory-proto="0.24"
 
 [features]
 custom-protocol=["tauri/custom-protocol"]

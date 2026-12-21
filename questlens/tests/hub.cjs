@@ -24,6 +24,8 @@ const { chromium } = require("playwright"),
           metadata: { currentWindow: { label }, currentWebview: { label } },
           transformCallback: () => 1,
           invoke: async (op, v) => {
+            if(op==="steam_action") return v.key==="status"?"Steam đang chạy":"off";
+            if(op==="steam_check") return [{name:"Store",ok:false,msg:"Reset kết nối (-101)",ms:45},{name:"Google",ok:false,msg:"Reset kết nối (-101)",resolved:true,ip:"8.8.8.8",ms:90}];
             if (v?.cmd !== "status") calls.push([op, v]);
             if (op === "lens" && ["background", "preview"].includes(v.cmd)) {
               const canvas = document.createElement("canvas");
@@ -124,6 +126,9 @@ const { chromium } = require("playwright"),
       if (label === "main") {
         const click = (x) =>
           p.getByRole("button", { name: x, exact: true }).first().click();
+        await click("Steam");
+        await p.getByText("DNS đã trả IP nhưng Store vẫn lỗi.").waitFor();
+        assert.equal(await p.getByText("Sửa và mở Store trong Steam").isVisible(),false);
         await click("Tay Cầm Việt");
         await p
           .getByText("USB", { exact: true })

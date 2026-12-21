@@ -7,6 +7,7 @@ use tauri::{
 };
 use tay_cam_viet::Controller;
 
+mod steam;
 mod ai;
 mod lens;
 mod phone;
@@ -71,14 +72,18 @@ fn main() {
             ai::vision,
             ai::open_key_page,
             system::read_text,
+            steam::steam_check,
+            steam::steam_action,
             system::update
         ])
         .setup(|app| {
             lens::setup(app.handle());
             phone::autostart();
+            steam::monitor(app.handle().clone());
             let menu = MenuBuilder::new(app)
                 .text("home", "Mở QuestLens")
                 .text("controller", "Tay Cầm Việt")
+                .text("steam", "Steam • Kết nối")
                 .text("settings", "Cài đặt")
                 .separator()
                 .text("exit", "Thoát QuestLens")

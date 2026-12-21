@@ -1,3 +1,4 @@
+import { Steam } from "./Steam";
 import React, { useEffect, useState, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import { invoke } from "@tauri-apps/api/core";
@@ -19,6 +20,7 @@ const win = getCurrentWindow();
 const tabs = {
   home: "QuestLens",
   controller: "Tay Cầm Việt",
+  steam: "Steam",
   settings: "Cài đặt",
 };
 const actions = ["Chụp vùng game", "Khoanh vùng tự do", "Ẩn hoặc hiện Overlay"];
@@ -192,6 +194,8 @@ function Hub() {
               <p>Chỉnh hồ sơ, gán nút và kiểm tra kết nối.</p>
             </button>
           </>
+        ) : tab === "steam" ? (
+          <Steam />
         ) : tab === "controller" ? (
           <Controller />
         ) : (
@@ -376,7 +380,7 @@ function Updater() {
   return (
     <div className="updates">
       <div>
-        <small>{"QUESTLENS　v0.3.1"}</small>
+        <small>{"QUESTLENS　v0.4.0"}</small>
         <button disabled={busy} onClick={check}>
           {busy
             ? "Đang xử lý…"

@@ -1,4 +1,10 @@
-# QuestLens 0.3.1 • Windows x64
+## QuestLens 0.4.0 • Steam
+
+Mở **Steam** ở thanh bên hoặc bấm phải biểu tượng QuestLens trong khay. Không cần cài SteamConnec riêng. Nếu bản cũ tự chạy, bỏ chọn Mở cùng Windows trong SteamConnec rồi thoát từ khay. Mỗi lần mở mục Steam, ứng dụng kiểm tra DNS, TCP 443, HTTPS, CDN, Community và trang đăng nhập. Các phép đo gửi truy vấn tới các DNS công cộng và lưu tối đa 100 lần trong SQLite cục bộ. Tùy chọn kiểm tra khi mở Steam vẫn hoạt động dưới khay. Bật tùy chọn này chỉ để đo, không tự sửa DNS.
+
+Nếu DNS thay thế truy cập được Store, chọn sửa và xác nhận UAC để áp dụng quy tắc tạm cho store.steampowered.com trên Windows. Quy tắc ảnh hưởng ứng dụng dùng DNS Windows cho tên miền này. Chọn Khôi phục DNS để gỡ sớm hoặc nếu Windows tắt đột ngột trước khi hết 30 phút. Lỗi -101 có thể vẫn xảy ra khi DNS đã trả IP. Thử đối chiếu bằng điểm phát di động. Không tắt xác thực TLS. Dùng chung cập nhật QuestLens.
+
+# QuestLens 0.4.0 • Windows x64
 
 Giải nén cả thư mục, đóng bản Tay Cầm Việt chạy riêng và mở QuestLens.exe. Cần WebView2 Runtime. Giữ WebView2Loader.dll cạnh EXE nếu có. Khi đóng Hub bằng X hoặc thu vào khay, bộ nhận tay cầm và phím tắt vẫn chạy. Để dừng hẳn, nhấp phải biểu tượng khay và chọn Thoát QuestLens.
 
