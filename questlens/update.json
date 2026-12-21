@@ -1,5 +1,5 @@
-﻿{
-    "app":  "QuestLens",
-    "sha256":  "5c8b60bc435d44e402865268ca78fafb2708cec3041949d2ea45e5618ea01f1b",
-    "version":  "0.4.0"
+{
+  "app": "QuestLens",
+  "version": "0.4.0",
+  "sha256": "5c8b60bc435d44e402865268ca78fafb2708cec3041949d2ea45e5618ea01f1b"
 }
