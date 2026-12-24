@@ -12,8 +12,12 @@
 .steam-panel button:disabled{opacity:.55}
 .steam-panel article{display:grid;gap:12px;grid-template-columns:1fr 1fr;margin:12px 0}
 .steam-panel .row{padding:8px 0;border-top:1px solid #35465d}
+.steam-panel .row.selectable{cursor:pointer;padding:8px 6px;border-radius:8px}
+.steam-panel .row.selectable:hover{background:#1c314d}
+.steam-panel .row.selected{background:#163848}
 .steam-panel .row span{margin-left:auto;text-align:right}
 .steam-panel .good{color:#72ebbf}.steam-panel .bad{color:#ffc78d}
-.steam-panel .steam-warning{padding:10px;border-left:3px solid #ffc78d;background:#0a192d}
+.steam-panel .steam-warning{padding:10px;border-left:3px solid #ffc78d;background:#0a192d;margin-top:10px}
+.steam-panel .steam-confirm{padding:12px;border-radius:10px;border:1px solid #62dfbe;background:#0c2238;margin-top:12px}
 .steam-panel summary{cursor:pointer}
 @container(max-width:670px){.steam-panel article{grid-template-columns:1fr}}

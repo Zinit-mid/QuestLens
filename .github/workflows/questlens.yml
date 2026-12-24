@@ -78,7 +78,7 @@ jobs:
           $tag = "v${{ steps.pkg.outputs.version }}"
           $zip = "${{ steps.pkg.outputs.zip }}"
           Copy-Item release-update.json update.json -Force
-          gh release create $tag $zip update.json --target $env:GITHUB_SHA --title "QuestLens ${{ steps.pkg.outputs.version }}" --notes "Tích hợp SteamConnec trong QuestLens, kiểm tra Store, theo dõi khi thu vào khay và khôi phục DNS."
+          gh release create $tag $zip update.json --target $env:GITHUB_SHA --title "QuestLens ${{ steps.pkg.outputs.version }}" --notes "Sửa triệt để mục Steam: bỏ window.confirm thay bằng xác nhận trực tiếp, áp dụng DNS đầy đủ cho .steampowered.com và .steamcommunity.com (NRPT + dự phòng DNS IPv4/IPv6 card mạng có khôi phục), tự làm mới steamwebhelper.exe và hiển thị IP phân giải thực tế."
           if ($LASTEXITCODE) { throw "Release failed" }
       - name: Migrate the QuestLens 0.3.2 update channel
         if: github.ref == 'refs/heads/main' && steps.pkg.outputs.version == '0.4.0'

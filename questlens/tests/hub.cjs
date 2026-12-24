@@ -24,8 +24,27 @@ const { chromium } = require("playwright"),
           metadata: { currentWindow: { label }, currentWebview: { label } },
           transformCallback: () => 1,
           invoke: async (op, v) => {
-            if(op==="steam_action") return v.key==="status"?"Steam đang chạy":"off";
-            if(op==="steam_check") return [{name:"Store",ok:false,msg:"Reset kết nối (-101)",ms:45},{name:"Google",ok:false,msg:"Reset kết nối (-101)",resolved:true,ip:"8.8.8.8",ms:90}];
+            if (op === "steam_action") {
+              if (v.key === "repair") calls.push([op, v]);
+              return v.key === "status"
+                ? "Steam đang chạy"
+                : v.key === "repair"
+                  ? "Đã áp dụng DNS 208.67.222.222."
+                  : "off";
+            }
+            if (op === "steam_check") {
+              if (localStorage.getItem("steam_ok_dns")) {
+                return [
+                  { name: "Store", ok: false, msg: "TCP bị từ chối", ms: 2040 },
+                  { name: "DNS Store", ok: false, msg: "Bị chuyển hướng (127.0.0.1, ::1)", ms: 1 },
+                  { name: "OpenDNS", ok: true, msg: "HTTP 200", resolved: true, ip: "208.67.222.222", ms: 340 },
+                ];
+              }
+              return [
+                { name: "Store", ok: false, msg: "Reset kết nối (-101)", ms: 45 },
+                { name: "Google", ok: false, msg: "Reset kết nối (-101)", resolved: true, ip: "8.8.8.8", ms: 90 },
+              ];
+            }
             if (v?.cmd !== "status") calls.push([op, v]);
             if (op === "lens" && ["background", "preview"].includes(v.cmd)) {
               const canvas = document.createElement("canvas");
@@ -128,7 +147,17 @@ const { chromium } = require("playwright"),
           p.getByRole("button", { name: x, exact: true }).first().click();
         await click("Steam");
         await p.getByText("DNS đã trả IP nhưng Store vẫn lỗi.").waitFor();
-        assert.equal(await p.getByText("Sửa và mở Store trong Steam").isVisible(),false);
+        assert.equal(await p.getByText("Sửa và mở Store trong Steam").isVisible(), false);
+        await p.evaluate(() => localStorage.setItem("steam_ok_dns", "1"));
+        await click("Kiểm tra lại");
+        await p.getByText("Bị chuyển hướng (127.0.0.1, ::1)").waitFor();
+        await click("Sửa và mở Store trong Steam");
+        await p.getByRole("alertdialog", { name: "Xác nhận áp dụng DNS" }).waitFor();
+        await click("Xác nhận áp dụng DNS");
+        await p.waitForFunction(() =>
+          calls.some(([op, v]) => op === "steam_action" && v.key === "repair" && v.arg === "208.67.222.222"),
+        );
+        await p.evaluate(() => localStorage.removeItem("steam_ok_dns"));
         await click("Tay Cầm Việt");
         await p
           .getByText("USB", { exact: true })

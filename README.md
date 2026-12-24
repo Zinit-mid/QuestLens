@@ -2,11 +2,11 @@
 
 Trợ lý chơi game trên Windows x64. [Hướng dẫn sử dụng](questlens/HUONG-DAN.md).
 
-## QuestLens 0.4.0 • Steam
+## QuestLens 0.4.1 • Steam
 
-Mở **Steam** ở thanh bên hoặc bấm phải biểu tượng QuestLens trong khay. Không cần cài SteamConnec riêng. Nếu bản cũ tự chạy, bỏ chọn Mở cùng Windows trong SteamConnec rồi thoát từ khay. Mỗi lần mở mục Steam, ứng dụng kiểm tra DNS, TCP 443, HTTPS, CDN, Community và trang đăng nhập. Các phép đo gửi truy vấn tới các DNS công cộng và lưu tối đa 100 lần trong SQLite cục bộ. Tùy chọn kiểm tra khi mở Steam vẫn hoạt động dưới khay. Bật tùy chọn này chỉ để đo, không tự sửa DNS.
+Mở **Steam** ở thanh bên hoặc bấm phải biểu tượng QuestLens trong khay. Không cần cài SteamConnec riêng. Nếu bản cũ tự chạy, bỏ chọn Mở cùng Windows trong SteamConnec rồi thoát từ khay. Mỗi lần mở mục Steam, ứng dụng kiểm tra DNS (kèm IP phân giải thực tế và file hosts), TCP 443, HTTPS, CDN, Community và trang đăng nhập. Các phép đo gửi truy vấn tới các DNS công cộng và lưu tối đa 100 lần trong SQLite cục bộ. Tùy chọn kiểm tra khi mở Steam vẫn hoạt động dưới khay (chỉ để đo, không tự sửa DNS).
 
-Nếu DNS thay thế truy cập được Store, chọn sửa và xác nhận UAC để áp dụng quy tắc tạm cho store.steampowered.com trên Windows. Quy tắc ảnh hưởng ứng dụng dùng DNS Windows cho tên miền này. Chọn Khôi phục DNS để gỡ sớm hoặc nếu Windows tắt đột ngột trước khi hết 30 phút. Lỗi -101 có thể vẫn xảy ra khi DNS đã trả IP. Thử đối chiếu bằng điểm phát di động. Không tắt xác thực TLS. Dùng chung cập nhật QuestLens.
+Nếu DNS thay thế truy cập được Store (có thể bấm vào dòng DNS đạt HTTP 200 để chọn), bấm **Sửa và mở Store trong Steam** rồi xác nhận trực tiếp trên giao diện và UAC. Ứng dụng ưu tiên áp dụng quy tắc Windows (NRPT) cho `.steampowered.com` và `.steamcommunity.com`; nếu DNS nhà mạng (IPv4/IPv6) vẫn ghi đè, ứng dụng tự dự phòng sang đặt DNS IPv4/IPv6 cho card mạng đang dùng (có sao lưu cấu hình gốc) và tự làm mới `steamwebhelper.exe` để Steam mở Store ngay. Chọn **Khôi phục DNS** để gỡ quy tắc và trả card mạng về cấu hình DNS ban đầu bất cứ lúc nào. Lỗi -101 có thể vẫn xảy ra nếu nhà mạng chặn ở lớp DPI/SNI. Không tắt xác thực TLS. Dùng chung cập nhật QuestLens.
 
 ## Phát triển bản khôi phục 0.3.1
 
