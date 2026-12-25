@@ -25,12 +25,14 @@ const { chromium } = require("playwright"),
           transformCallback: () => 1,
           invoke: async (op, v) => {
             if (op === "steam_action") {
-              if (v.key === "repair") calls.push([op, v]);
+              if (v.key === "repair" || v.key === "open") calls.push([op, v]);
               return v.key === "status"
                 ? "Steam đang chạy"
                 : v.key === "repair"
                   ? "Đã áp dụng DNS 208.67.222.222."
-                  : "off";
+                  : v.key === "open"
+                    ? "Đã gửi lệnh mở Store. Hãy kiểm tra trong Steam."
+                    : "off";
             }
             if (op === "steam_check") {
               if (localStorage.getItem("steam_ok_dns")) {
@@ -156,6 +158,10 @@ const { chromium } = require("playwright"),
         await click("Xác nhận áp dụng DNS");
         await p.waitForFunction(() =>
           calls.some(([op, v]) => op === "steam_action" && v.key === "repair" && v.arg === "208.67.222.222"),
+        );
+        await click("Thử lại và mở Store");
+        await p.waitForFunction(() =>
+          calls.some(([op, v]) => op === "steam_action" && v.key === "open"),
         );
         await p.evaluate(() => localStorage.removeItem("steam_ok_dns"));
         await click("Tay Cầm Việt");

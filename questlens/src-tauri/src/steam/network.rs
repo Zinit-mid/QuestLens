@@ -86,7 +86,8 @@ fn page(body: &str) -> bool {
 pub async fn probe(label: &str, url: &str, addr: Option<IpAddr>, family: u8) -> Value {
     let start = Instant::now();
     let mut b = reqwest::Client::builder()
-        .timeout(Duration::from_secs(7))
+        .connect_timeout(Duration::from_millis(2500))
+        .timeout(Duration::from_secs(4))
         .no_proxy()
         .user_agent("Mozilla/5.0 SteamConnec/0.2")
         .redirect(reqwest::redirect::Policy::limited(3));
@@ -160,7 +161,7 @@ async fn stage(tcp: bool) -> Value {
     let start = Instant::now();
     if tcp {
         let result = tokio::time::timeout(
-            Duration::from_secs(5),
+            Duration::from_secs(3),
             tokio::net::TcpStream::connect((STORE, 443)),
         )
         .await;
@@ -168,7 +169,7 @@ async fn stage(tcp: bool) -> Value {
         let msg = if ok {
             "Thành công"
         } else if result.is_err() {
-            "Quá 5 giây"
+            "Quá 3 giây"
         } else {
             "Không kết nối"
         };
@@ -176,12 +177,12 @@ async fn stage(tcp: bool) -> Value {
     }
 
     let result = tokio::time::timeout(
-        Duration::from_secs(5),
+        Duration::from_secs(3),
         tokio::net::lookup_host((STORE, 443)),
     )
     .await;
     let (ok, msg) = match result {
-        Err(_) => (false, "Quá 5 giây".to_string()),
+        Err(_) => (false, "Quá 3 giây".to_string()),
         Ok(Err(_)) => (false, "Không có IP".to_string()),
         Ok(Ok(addrs)) => {
             let mut ips: Vec<IpAddr> = vec![];
@@ -258,21 +259,29 @@ async fn resolve(ip: &str, doh: bool) -> Option<Vec<IpAddr>> {
 
 pub async fn candidate(label: &str, ip: &str, doh: bool) -> Value {
     let start = Instant::now();
-    let addrs = tokio::time::timeout(Duration::from_secs(4), resolve(ip, doh))
+    let addrs = tokio::time::timeout(Duration::from_secs(2), resolve(ip, doh))
         .await
         .ok()
         .flatten()
         .unwrap_or_default();
     let mut row = json!({"name":label,"ok":false,"msg":"Không có IPv4"});
+    let mut set = tokio::task::JoinSet::new();
     for a in addrs
         .into_iter()
         .filter(|a| valid(&a.to_string()) && !is_blocked_ip(*a))
-        .take(4)
+        .take(3)
     {
-        row = probe(label, "https://store.steampowered.com/", Some(a), 0).await;
-        row["resolved"] = json!(true);
-        if row["ok"] == true {
-            break;
+        let label = label.to_string();
+        set.spawn(async move { probe(&label, "https://store.steampowered.com/", Some(a), 0).await });
+    }
+    while let Some(res) = set.join_next().await {
+        if let Ok(mut r) = res {
+            r["resolved"] = json!(true);
+            row = r;
+            if row["ok"] == true {
+                set.abort_all();
+                break;
+            }
         }
     }
     row["ms"] = json!(start.elapsed().as_millis());

@@ -122,11 +122,30 @@ pub async fn steam_check(app: AppHandle, custom: String) -> R<Vec<Value>> {
 }
 
 fn open_store(refresh_web: bool) -> R<String> {
+    let mut refreshed = false;
     if refresh_web {
-        ps(r#"if(Get-Process steam -ErrorAction SilentlyContinue){Get-Process steamwebhelper -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue;Start-Sleep -Milliseconds 1800};Start-Process 'steam://openurl/https://store.steampowered.com/'"#)?;
+        if let Ok(out) = Command::new(r"C:\Windows\System32\taskkill.exe")
+            .creation_flags(0x08000000)
+            .args(["/F", "/IM", "steamwebhelper.exe"])
+            .output()
+        {
+            if out.status.success() {
+                refreshed = true;
+                std::thread::sleep(std::time::Duration::from_millis(700));
+            }
+        }
+    }
+    let status = Command::new(r"C:\Windows\System32\cmd.exe")
+        .creation_flags(0x08000000)
+        .args(["/C", "start", "", "steam://openurl/https://store.steampowered.com/"])
+        .status()
+        .map_err(err)?;
+    if !status.success() {
+        return Err("Không gửi được lệnh mở Store tới Steam.".into());
+    }
+    if refreshed {
         Ok("Đã làm mới trình duyệt Steam và gửi lệnh mở Store.".into())
     } else {
-        ps("Start-Process 'steam://openurl/https://store.steampowered.com/'")?;
         Ok("Đã gửi lệnh mở Store. Hãy kiểm tra trong Steam.".into())
     }
 }

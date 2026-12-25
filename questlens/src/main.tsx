@@ -380,7 +380,7 @@ function Updater() {
   return (
     <div className="updates">
       <div>
-        <small>{"QUESTLENS　v0.4.1"}</small>
+        <small>{"QUESTLENS　v0.4.2"}</small>
         <button disabled={busy} onClick={check}>
           {busy
             ? "Đang xử lý…"

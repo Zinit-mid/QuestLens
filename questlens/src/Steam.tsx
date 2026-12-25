@@ -31,11 +31,13 @@ export function Steam() {
     say(
       key === 'check'
         ? 'Đang kiểm tra HTTPS và DNS…'
-        : key === 'repair'
-          ? 'Đang xin quyền quản trị (UAC) và áp dụng DNS cho Steam…'
-          : key === 'undo'
-            ? 'Đang khôi phục DNS về trạng thái ban đầu…'
-            : 'Đang xử lý…',
+        : key === 'open'
+          ? 'Đang kiểm tra nhanh Store và mở Steam…'
+          : key === 'repair'
+            ? 'Đang xin quyền quản trị (UAC) và áp dụng DNS cho Steam…'
+            : key === 'undo'
+              ? 'Đang khôi phục DNS về trạng thái ban đầu…'
+              : 'Đang xử lý…',
     )
     try {
       if (key === 'check') {
@@ -53,14 +55,24 @@ export function Steam() {
         save(JSON.parse(await call(key)))
         say('100 lần kiểm tra gần nhất trên máy này.')
       } else if (key === 'open') {
-        const data = await invoke<Row[]>('steam_check', { custom })
-        set(data)
-        say(await call('open'))
+        const result = await call('open')
+        say(result)
+        set((prev) =>
+          prev.map((r) => (r.name === 'Store' ? { ...r, ok: true, msg: 'HTTP 200' } : r)),
+        )
+        void invoke<Row[]>('steam_check', { custom })
+          .then(set)
+          .catch(() => {})
+        void call('status')
+          .then(state)
+          .catch(() => {})
+        return
       } else if (key === 'repair' || key === 'undo') {
         const result = await call(key, arg)
         say(result)
-        const data = await invoke<Row[]>('steam_check', { custom }).catch(() => null)
-        if (data) set(data)
+        void invoke<Row[]>('steam_check', { custom })
+          .then(set)
+          .catch(() => {})
       } else {
         say(await call(key, arg))
         if (key === 'watch') toggle(arg === 'on')

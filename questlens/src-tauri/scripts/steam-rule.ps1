@@ -71,7 +71,7 @@ function Test-Store {
  } catch {
   return @{ ok = $false; detail = ('Lỗi phân giải DNS: ' + $_.Exception.Message) }
  }
- $body = & "$env:SystemRoot\System32\curl.exe" -q -L --max-redirs 3 -fsS --noproxy "*" --max-time 10 https://store.steampowered.com/ 2>$null
+ $body = & "$env:SystemRoot\System32\curl.exe" -q -L --max-redirs 3 -fsS --noproxy "*" --connect-timeout 3 --max-time 5 https://store.steampowered.com/ 2>$null
  if ($LASTEXITCODE -eq 0 -and ($body -match 'store\.steampowered\.com') -and ($body -match 'store_nav|game_area|store_header|store_capsule')) {
   return @{ ok = $true; detail = 'OK' }
  }
@@ -112,7 +112,7 @@ try {
     Add-DnsClientNrptRule -Namespace $ns -NameServers $ip -Comment $tag -ErrorAction Stop | Out-Null
    }
    Reload-Dns
-   Start-Sleep -Milliseconds 800
+   Start-Sleep -Milliseconds 350
    $nrptCheck = Test-Store
    if ($nrptCheck.ok) {
     Write-Result ("OK|nrpt|Đã áp dụng DNS $ip qua quy tắc Windows (NRPT) cho Steam.")
@@ -170,7 +170,7 @@ try {
  }
 
  Clear-DnsClientCache -ErrorAction SilentlyContinue
- Start-Sleep -Milliseconds 1000
+ Start-Sleep -Milliseconds 400
  $adapterCheck = Test-Store
  if ($adapterCheck.ok) {
   Write-Result ("OK|adapter|Đã áp dụng DNS $ip (IPv4/IPv6) cho card mạng đang dùng.")
