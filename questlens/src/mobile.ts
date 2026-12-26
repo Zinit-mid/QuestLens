@@ -2,6 +2,7 @@
 type SharedShot = {
   version: string;
   image: string;
+  game?: string;
   area: string;
   topic: string;
   answer?: string;
@@ -15,6 +16,7 @@ type Match = { title: string; id: string; why: string; at?: number };
 type Elements = {
   topic: HTMLSelectElement;
   edit: HTMLInputElement;
+  ask: HTMLInputElement;
   shot: HTMLImageElement;
 };
 
@@ -149,6 +151,8 @@ function add(
 }
 function search(d: SharedShot) {
   const area = d.area.trim(),
+    game = (d.game || "").trim(),
+    isCrimson = !game || /crimson\s*desert/i.test(game),
     topic = d.topic,
     [term, pattern] = filters[topic] || filters["Khác"];
   const box = el("matches"),
@@ -156,7 +160,7 @@ function search(d: SharedShot) {
   box.replaceChildren();
   other.replaceChildren();
   const message = el("message"),
-    matches = catalog.filter(([n]) => has(area, n));
+    matches = isCrimson ? catalog.filter(([n]) => has(area, n)) : [];
   const words = norm(area)
     .split(" ")
     .filter(
@@ -173,16 +177,17 @@ function search(d: SharedShot) {
   if (
     !words.length ||
     matches.length > 1 ||
-    /^(everfrost|duskwood|hernand|hernandian|demeniss|delesyia|pailune|pywel)$/.test(
-      norm(area),
-    )
+    (isCrimson &&
+      /^(everfrost|duskwood|hernand|hernandian|demeniss|delesyia|pailune|pywel)$/.test(
+        norm(area),
+      ))
   ) {
     message.textContent =
       (area
         ? "Mới nhận ra khu vực hoặc có nhiều vị trí. "
         : "Chưa đọc được tên mục tiêu. ") +
-      "Hãy chụp bản đồ lớn có tên hang, mốc gần nhất hoặc tên nhiệm vụ. Chưa đủ căn cứ để chọn video.";
-    if (norm(area) === "everfrost" && ["Rương", "Hang động"].includes(topic)) {
+      "Hãy chụp bản đồ lớn có tên địa điểm, mốc gần nhất hoặc tên nhiệm vụ.";
+    if (isCrimson && norm(area) === "everfrost" && ["Rương", "Hang động"].includes(topic)) {
       const a = document.createElement("article");
       a.textContent =
         "Nếu thấy thác giữa hai vách đá nhô cao, hãy kiểm tra chân thác xem có đá xếp chồng. Đó là dấu hiệu để đối chiếu Frostclaw Cave, chưa xác nhận đây là rương của bạn.";
@@ -192,6 +197,11 @@ function search(d: SharedShot) {
         "Đối chiếu địa danh Everfrost ↗",
         "https://thegameswiki.com/crimson-desert/wiki/everfrost",
       );
+    } else if (game || area) {
+      const q = encodeURIComponent([game, area, term].filter(Boolean).join(" "));
+      add(other, "Tìm trên YouTube ↗", "https://www.youtube.com/results?search_query=" + q);
+      add(other, "Tìm trên Google ↗", "https://www.google.com/search?q=" + q);
+      add(other, "Tìm Wiki / Walkthrough ↗", "https://www.google.com/search?q=" + q + "%20wiki%20walkthrough");
     }
     return;
   }
@@ -220,9 +230,10 @@ function search(d: SharedShot) {
       .replace(/&quot;/g, '"');
     const t = norm(title),
       id = row?.id?.videoId ?? "";
+    const gameNeedle = game || "crimson desert";
     if (
       !/^[a-zA-Z0-9_-]{11}$/.test(id || "") ||
-      !has(t, "crimson desert") ||
+      !has(t, gameNeedle) ||
       !pattern.test(t) ||
       videos.some((v) => v.id === id)
     )
@@ -243,10 +254,10 @@ function search(d: SharedShot) {
   message.textContent = videos.length
     ? "Kết quả theo tên. Đối chiếu địa hình trước khi đi."
     : d.failed
-      ? "Không truy vấn được YouTube. Kiểm tra khóa và hạn mức trên PC."
+      ? "Không truy vấn được YouTube. Dùng nút mở nhanh bên dưới."
       : d.missing
-        ? "Chưa khớp danh mục trên máy. Thêm khóa YouTube Data API trên PC để tự tìm thêm."
-        : "Không có video đủ sát với ảnh. Thử tên cụ thể hơn.";
+        ? "Mở nhanh YouTube, Google hoặc Wiki bên dưới (không cần khóa API)."
+        : "Không có video đủ sát với ảnh. Thử tên cụ thể hơn hoặc mở nhanh bên dưới.";
   for (const v of videos.slice(0, 3)) {
     const item = document.createElement("article");
     const detail = document.createElement("small");
@@ -262,14 +273,62 @@ function search(d: SharedShot) {
     );
     box.append(item);
   }
-  const q = encodeURIComponent('Crimson Desert "' + area + '" ' + term);
+  const q = encodeURIComponent(
+    [game || (isCrimson ? "Crimson Desert" : ""), '"' + area + '"', term]
+      .filter(Boolean)
+      .join(" "),
+  );
   add(
     other,
     "Tìm thêm trên YouTube ↗",
     "https://www.youtube.com/results?search_query=" + q,
   );
   add(other, "Tìm bài hướng dẫn ↗", "https://www.google.com/search?q=" + q);
+  add(
+    other,
+    "Tìm Wiki / Walkthrough ↗",
+    "https://www.google.com/search?q=" + q + "%20wiki%20walkthrough",
+  );
 }
+
+function apiBase() {
+  return location.pathname.replace(/\/index\.html$/, "").replace(/\/+$/, "");
+}
+
+async function sendRemote(payload: Record<string, unknown>, label: string) {
+  const note = el("remotemsg");
+  note.textContent = label;
+  try {
+    const r = await fetch(apiBase() + "/action", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const res = await r.json().catch(() => ({}));
+    if (!r.ok) throw Error(res.error || "PC từ chối yêu cầu.");
+    note.textContent = "Đã gửi tới PC. Đang chờ kết quả…";
+    setTimeout(poll, 600);
+  } catch (e) {
+    note.textContent = String(e instanceof Error ? e.message : e);
+  }
+}
+
+el("cap").onclick = () => sendRemote({ cmd: "quick" }, "Đang yêu cầu PC chụp màn hình…");
+el("trans").onclick = () => sendRemote({ cmd: "translate" }, "Đang yêu cầu PC dịch nhanh…");
+function submitAsk() {
+  const q = el("ask").value.trim();
+  if (!q) return;
+  el("ask").value = "";
+  void sendRemote({ cmd: "ask", question: q }, "Đang gửi câu hỏi tới AI trên PC…");
+}
+el("sendask").onclick = submitAsk;
+el("ask").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    submitAsk();
+  }
+});
+
 function runManualSearch() {
   const area = el("edit").value.trim();
   const topic = el("topic").value;
@@ -303,12 +362,14 @@ function render(d: SharedShot | null) {
   el("edit").value = d.area;
   el("topic").value = d.topic;
   el("time").textContent =
-    "Crimson Desert · " +
+    (d.game?.trim() || "QuestLens") +
+    " · " +
     d.topic +
     " · " +
     new Date(d.time).toLocaleTimeString("vi-VN");
   el("ai").hidden = !d.answer;
   el("ai").textContent = d.answer || "";
+  el("remotemsg").textContent = "";
   search(d);
 }
 async function poll() {
@@ -317,10 +378,7 @@ async function poll() {
   const ctl = new AbortController(),
     t = setTimeout(() => ctl.abort(), 10000);
   try {
-    const base = location.pathname
-      .replace(/\/index\.html$/, "")
-      .replace(/\/+$/, "");
-    const r = await fetch(base + "/latest?v=" + encodeURIComponent(version), {
+    const r = await fetch(apiBase() + "/latest?v=" + encodeURIComponent(version), {
       cache: "no-store",
       signal: ctl.signal,
     });

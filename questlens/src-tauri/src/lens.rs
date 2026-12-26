@@ -1,16 +1,5 @@
 use base64::Engine;
 use questlens_core::capture::Frame;
-fn preset(app: &AppHandle) -> std::path::PathBuf {
-    config(app).with_file_name("region.json")
-}
-fn region(app: &AppHandle) -> [f64; 4] {
-    std::fs::read(preset(app))
-        .ok()
-        .and_then(|b| serde_json::from_slice(&b).ok())
-        .filter(|r| questlens_core::crop(*r, 1920, 1080).is_ok())
-        .unwrap_or([0., 0.46, 0.32, 0.54])
-}
-
 use questlens_core::valid;
 use serde_json::{json, Value};
 use std::{
@@ -24,30 +13,107 @@ use std::{
 };
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 use windows_sys::Win32::UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*};
+
+fn preset(app: &AppHandle, file: &str) -> std::path::PathBuf {
+    config(app).with_file_name(file)
+}
+
+fn region(app: &AppHandle, file: &str, fallback: [f64; 4]) -> [f64; 4] {
+    std::fs::read(preset(app, file))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .filter(|r| questlens_core::crop(*r, 1920, 1080).is_ok())
+        .unwrap_or(fallback)
+}
+
+fn clean_window_title(raw: &str) -> String {
+    let t = raw.trim();
+    if t.len() < 2 || t.len() > 100 {
+        return String::new();
+    }
+    let lower = t.to_ascii_lowercase();
+    if [
+        "questlens",
+        "program manager",
+        "task switching",
+        "windows input experience",
+        "search",
+        "start",
+        "steam",
+        "settings",
+        "cài đặt",
+        "powershell",
+        "command prompt",
+        "windows terminal",
+    ]
+    .iter()
+    .any(|skip| lower == *skip || lower.starts_with("questlens"))
+    {
+        return String::new();
+    }
+    t.to_string()
+}
+
+pub fn detect_game() -> String {
+    unsafe {
+        let hwnd = GetForegroundWindow();
+        if hwnd.is_null() {
+            return String::new();
+        }
+        let mut buf = [0u16; 256];
+        let n = GetWindowTextW(hwnd, buf.as_mut_ptr(), buf.len() as i32);
+        if n <= 0 {
+            return String::new();
+        }
+        clean_window_title(&String::from_utf16_lossy(&buf[..n as usize]))
+    }
+}
+
 pub struct Lens {
     tx: std::sync::mpsc::SyncSender<Action>,
     masks: Arc<[AtomicU16; 3]>,
     issues: Arc<Mutex<Vec<String>>>,
     preview: Mutex<Value>,
     frame: Mutex<Option<Frame>>,
+    last_game: Mutex<String>,
 }
+
 enum Action {
     Quick,
     Select,
     Toggle,
+    Translate,
     Crop([f64; 4]),
     Close,
 }
+
 fn action(i: usize) -> Action {
     match i {
         0 => Action::Quick,
         1 => Action::Select,
-        _ => Action::Toggle,
+        2 => Action::Toggle,
+        _ => Action::Translate,
     }
 }
+
 fn config(app: &AppHandle) -> std::path::PathBuf {
     app.path().app_config_dir().unwrap().join("buttons.json")
 }
+
+pub fn trigger(app: &AppHandle, kind: &str) -> Result<(), String> {
+    let a = match kind {
+        "quick" => Action::Quick,
+        "translate" => Action::Translate,
+        "select" => Action::Select,
+        "toggle" => Action::Toggle,
+        _ => return Err("Lệnh không hợp lệ".into()),
+    };
+    app.state::<Lens>()
+        .tx
+        .try_send(a)
+        .map_err(|_| "Đang xử lý".to_string())
+}
+
 pub fn setup(app: &AppHandle) {
     let (tx, rx) = sync_channel(2);
     let saved = std::fs::read(config(app))
@@ -63,6 +129,7 @@ pub fn setup(app: &AppHandle) {
         issues: issues.clone(),
         frame: Mutex::new(None),
         preview: Mutex::new(Value::Null),
+        last_game: Mutex::new(String::new()),
     });
     let mut held = [false; 3];
     let pad_tx = tx.clone();
@@ -74,7 +141,7 @@ pub fn setup(app: &AppHandle) {
         }
     }));
     thread::spawn(move || unsafe {
-        for (i, key) in b"QSH".iter().enumerate() {
+        for (i, key) in b"QSHT".iter().enumerate() {
             if RegisterHotKey(
                 std::ptr::null_mut(),
                 i as i32 + 1,
@@ -90,7 +157,7 @@ pub fn setup(app: &AppHandle) {
         }
         let mut msg: MSG = std::mem::zeroed();
         while GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) > 0 {
-            if msg.message == WM_HOTKEY && (1..=3).contains(&msg.wParam) {
+            if msg.message == WM_HOTKEY && (1..=4).contains(&msg.wParam) {
                 let _ = tx.try_send(action(msg.wParam - 1));
             }
         }
@@ -104,6 +171,7 @@ pub fn setup(app: &AppHandle) {
         }
     });
 }
+
 #[tauri::command]
 pub fn lens(
     app: AppHandle,
@@ -114,22 +182,42 @@ pub fn lens(
 ) -> Result<Value, String> {
     match cmd.as_str() {
         "preview" => return Ok(state.preview.lock().unwrap().clone()),
+        "active_game" => {
+            let detected = detect_game();
+            let value = if !detected.is_empty() {
+                *state.last_game.lock().unwrap() = detected.clone();
+                detected
+            } else {
+                state.last_game.lock().unwrap().clone()
+            };
+            return Ok(json!(value));
+        }
         "background" => {
             let guard = state.frame.lock().unwrap();
             let png = guard.as_ref().ok_or("Không có ảnh")?.background()?;
             return Ok(json!({"image":base64::engine::general_purpose::STANDARD.encode(png)}));
         }
-        "pin" => {
+        "pin" | "pin_subtitle" => {
             let r = region.ok_or("Thiếu vùng chọn")?;
             questlens_core::crop(r, 1920, 1080)?;
-            let p = preset(&app);
+            let file = if cmd == "pin_subtitle" {
+                "subtitle-region.json"
+            } else {
+                "region.json"
+            };
+            let p = preset(&app, file);
             std::fs::create_dir_all(p.parent().unwrap())
                 .and_then(|_| std::fs::write(p, json!(r).to_string()))
                 .map_err(|e| e.to_string())?;
             return Ok(Value::Null);
         }
-        "reset_region" => {
-            let p = preset(&app);
+        "reset_region" | "reset_subtitle_region" => {
+            let file = if cmd == "reset_subtitle_region" {
+                "subtitle-region.json"
+            } else {
+                "region.json"
+            };
+            let p = preset(&app, file);
             if p.exists() {
                 std::fs::remove_file(p).map_err(|e| e.to_string())?
             }
@@ -159,6 +247,7 @@ pub fn lens(
         "quick" => Action::Quick,
         "select" => Action::Select,
         "toggle" => Action::Toggle,
+        "translate" => Action::Translate,
         "close" => Action::Close,
         "crop" => Action::Crop(region.ok_or("Thiếu vùng chọn")?),
         _ => return Err("Lệnh không hợp lệ".into()),
@@ -166,7 +255,15 @@ pub fn lens(
     state.tx.try_send(a).map_err(|_| "Đang xử lý".to_string())?;
     Ok(Value::Null)
 }
+
 fn run(app: &AppHandle, cmd: Action) -> tauri::Result<()> {
+    let state = app.state::<Lens>();
+    let detected = detect_game();
+    if !detected.is_empty() {
+        *state.last_game.lock().unwrap() = detected;
+    }
+    let game = state.last_game.lock().unwrap().clone();
+
     let selector = app.get_webview_window("selector");
     let hud = app.get_webview_window("hud");
     let visible = hud
@@ -179,7 +276,6 @@ fn run(app: &AppHandle, cmd: Action) -> tauri::Result<()> {
     if let Some(w) = hud.as_ref() {
         w.hide()?
     }
-    let state = app.state::<Lens>();
     let old = state.frame.lock().unwrap().take();
     if matches!(cmd, Action::Close) || (visible && matches!(cmd, Action::Toggle)) {
         if let Some(w) = hud {
@@ -187,7 +283,7 @@ fn run(app: &AppHandle, cmd: Action) -> tauri::Result<()> {
         }
         return Ok(());
     }
-    let capture_error = if matches!(cmd, Action::Select | Action::Quick) {
+    let capture_error = if matches!(cmd, Action::Select | Action::Quick | Action::Translate) {
         if let Some(main) = app.get_webview_window("main") {
             main.hide()?
         }
@@ -226,10 +322,13 @@ fn run(app: &AppHandle, cmd: Action) -> tauri::Result<()> {
     }
     if !matches!(cmd, Action::Toggle) {
         let manual = matches!(cmd, Action::Crop(_));
+        let is_translate = matches!(cmd, Action::Translate);
         let r = if let Action::Crop(r) = cmd {
             r
+        } else if is_translate {
+            region(app, "subtitle-region.json", [0.15, 0.72, 0.70, 0.24])
         } else {
-            region(app)
+            region(app, "region.json", [0., 0.46, 0.32, 0.54])
         };
         let bytes = if let Some(e) = capture_error {
             Err(e)
@@ -241,9 +340,15 @@ fn run(app: &AppHandle, cmd: Action) -> tauri::Result<()> {
         };
         let value = match bytes {
             Ok(bytes) => {
-                json!({"image":base64::engine::general_purpose::STANDARD.encode(bytes),"manual":manual,"region":r})
+                json!({
+                    "image": base64::engine::general_purpose::STANDARD.encode(bytes),
+                    "manual": manual,
+                    "region": r,
+                    "game": game,
+                    "auto": if is_translate { "translate" } else { "" }
+                })
             }
-            Err(e) => json!({"error":e}),
+            Err(e) => json!({"error": e, "game": game}),
         };
         *app.state::<Lens>().preview.lock().unwrap() = value;
     }
@@ -252,7 +357,7 @@ fn run(app: &AppHandle, cmd: Action) -> tauri::Result<()> {
         w.show()?
     } else {
         WebviewWindowBuilder::new(app, "hud", WebviewUrl::App("index.html".into()))
-            .inner_size(510., 470.)
+            .inner_size(520., 520.)
             .position(30., 75.)
             .transparent(true)
             .shadow(false)
@@ -263,4 +368,15 @@ fn run(app: &AppHandle, cmd: Action) -> tauri::Result<()> {
             .build()?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::clean_window_title;
+    #[test]
+    fn filters_system_windows() {
+        assert_eq!(clean_window_title("QuestLens"), "");
+        assert_eq!(clean_window_title("Program Manager"), "");
+        assert_eq!(clean_window_title("ELDEN RING™"), "ELDEN RING™");
+    }
 }

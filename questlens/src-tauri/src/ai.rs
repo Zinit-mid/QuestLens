@@ -43,10 +43,37 @@ fn endpoints(p: &str) -> R<(&'static str, &'static str)> {
         _ => return Err("Hãng không hợp lệ".into()),
     })
 }
+static HTTP_CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
+    reqwest::Client::builder()
+        .timeout(Duration::from_secs(100))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .expect("HTTP client")
+});
+static LOCAL_CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
+    reqwest::Client::builder()
+        .timeout(Duration::from_secs(100))
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .expect("Local HTTP client")
+});
 #[tauri::command]
 pub fn open_key_page(provider: String) -> R<()> {
     let url = endpoints(&provider)?.1;
-    ps(&format!("Start-Process '{url}'"))?
+    open_url(url.into())
+}
+#[tauri::command]
+pub fn open_url(url: String) -> R<()> {
+    let url = url.trim();
+    if !url.starts_with("https://")
+        || url.len() > 2048
+        || url.bytes().any(|b| b < 0x21 || b == b'"' || b == b'\'' || b == b'\r' || b == b'\n')
+    {
+        return Err("Liên kết không hợp lệ".into());
+    }
+    std::process::Command::new(r"C:\Windows\explorer.exe")
+        .arg(url)
         .spawn()
         .map_err(|e| e.to_string())?;
     Ok(())
@@ -208,62 +235,102 @@ pub async fn vision(
     body: Value,
 ) -> Result<Value, String> {
     let dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
-    blocking(move || {
-        let url = endpoints(&provider)?.0;
-        let model = body["model"].as_str().ok_or("Thiếu mô hình")?;
-        if model.is_empty()
-            || model.len() > 160
-            || provider == "ollama" && model.to_ascii_lowercase().contains("cloud")
-        {
-            return Err("Mô hình không hợp lệ".into());
-        }
-        let body = body.to_string();
-        if body.len() > 48 * 1024 * 1024 {
-            return Err("Ảnh quá lớn".into());
-        }
-        let key = if provider == "ollama" {
-            String::new()
-        } else {
-            access(dir.clone(), &provider, |p, _| {
+    let url = endpoints(&provider)?.0;
+    let model = body["model"].as_str().ok_or("Thiếu mô hình")?;
+    if model.is_empty()
+        || model.len() > 160
+        || (provider == "ollama" && model.to_ascii_lowercase().contains("cloud"))
+    {
+        return Err("Mô hình không hợp lệ".into());
+    }
+    let body_str = body.to_string();
+    if body_str.len() > 48 * 1024 * 1024 {
+        return Err("Ảnh quá lớn".into());
+    }
+    let key = if provider == "ollama" {
+        String::new()
+    } else {
+        let dir_clone = dir.clone();
+        let provider_clone = provider.clone();
+        blocking(move || {
+            access(dir_clone, &provider_clone, |p, _| {
                 let s = p.select(slot)?;
                 if s.until.is_some_and(|u| u > Instant::now()) {
                     return Err("QUOTA:429".into());
                 }
                 Ok(s.key.clone())
-            })?
-        };
-        let req = json!({"provider":provider,"url":url,"body":body,"key":key});
-        match run(
-            &mut ps(include_str!("../scripts/vision.ps1"))?,
-            &req.to_string(),
-        ) {
-            Ok(s) => serde_json::from_str(&s).map_err(|_| "Dữ liệu AI không hợp lệ".into()),
-            Err(e) => {
-                let (status, wait) = e.split_once(':').unwrap_or(("network", "60"));
-                if matches!(status, "402" | "429") {
-                    if provider != "ollama" {
-                        let _ = access(dir, &provider, |p, _| {
-                            p.select(slot)?.until = Some(
-                                Instant::now()
-                                    + Duration::from_secs(
-                                        wait.parse::<u64>().unwrap_or(60).clamp(1, 86400),
-                                    ),
-                            );
-                            Ok(())
-                        });
-                    }
-                    return Err(format!("QUOTA:{status}"));
-                }
-                Err(match status {
-                    "401" | "403" => "Kiểm tra khóa và quyền sử dụng",
-                    "404" | "400" => "Kiểm tra mô hình và khả năng nhận ảnh",
-                    _ => "Không gọi được AI. Kiểm tra kết nối và dịch vụ.",
-                }
-                .into())
-            }
+            })
+        })
+        .await?
+    };
+
+    let client = if provider == "ollama" {
+        &*LOCAL_CLIENT
+    } else {
+        &*HTTP_CLIENT
+    };
+    let mut req = client
+        .post(url)
+        .header("content-type", "application/json")
+        .body(body_str);
+    match provider.as_str() {
+        "claude" => {
+            req = req
+                .header("x-api-key", &key)
+                .header("anthropic-version", "2023-06-01");
         }
-    })
-    .await
+        "gemini" => {
+            req = req
+                .header("x-goog-api-key", &key)
+                .header("Api-Revision", "2026-05-20");
+        }
+        "ollama" => {}
+        _ => {
+            req = req.header("authorization", format!("Bearer {key}"));
+        }
+    }
+
+    let res = req
+        .send()
+        .await
+        .map_err(|_| "Không gọi được AI. Kiểm tra kết nối và dịch vụ.".to_string())?;
+    let status = res.status().as_u16();
+    if !(200..300).contains(&status) {
+        if matches!(status, 402 | 429) {
+            let wait = res
+                .headers()
+                .get("retry-after")
+                .and_then(|v| v.to_str().ok())
+                .and_then(|s| s.trim().parse::<u64>().ok())
+                .unwrap_or(60)
+                .clamp(1, 86400);
+            if provider != "ollama" {
+                let _ = blocking(move || {
+                    access(dir, &provider, |p, _| {
+                        p.select(slot)?.until = Some(Instant::now() + Duration::from_secs(wait));
+                        Ok(())
+                    })
+                })
+                .await;
+            }
+            return Err(format!("QUOTA:{status}"));
+        }
+        return Err(match status {
+            401 | 403 => "Kiểm tra khóa và quyền sử dụng",
+            404 | 400 => "Kiểm tra mô hình và khả năng nhận ảnh",
+            _ => "Không gọi được AI. Kiểm tra kết nối và dịch vụ.",
+        }
+        .into());
+    }
+
+    let bytes = res
+        .bytes()
+        .await
+        .map_err(|_| "Không đọc được phản hồi từ AI.".to_string())?;
+    if bytes.len() > 8 * 1024 * 1024 {
+        return Err("Phản hồi AI quá lớn".into());
+    }
+    serde_json::from_slice(&bytes).map_err(|_| "Dữ liệu AI không hợp lệ".into())
 }
 #[cfg(test)]
 mod tests {

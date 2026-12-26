@@ -34,11 +34,18 @@ const shot = {
       let data = { ...shot };
       const endpoint =
         path === "/legacy-link/" ? "/legacy-link/latest" : "/latest";
+      const actionEndpoint =
+        path === "/legacy-link/" ? "/legacy-link/action" : "/action";
+      const actions = [];
       await p.route("**/*", (route) => {
         const url = new URL(route.request().url());
         if (url.origin !== origin) return route.abort();
         if (url.pathname === path)
           return route.fulfill({ body: html, contentType: "text/html" });
+        if (url.pathname === actionEndpoint && route.request().method() === "POST") {
+          actions.push(JSON.parse(route.request().postData() || "{}"));
+          return route.fulfill({ json: { ok: true } });
+        }
         if (url.pathname !== endpoint) return route.fulfill({ status: 404 });
         if (url.searchParams.get("v") === data.version)
           return route.fulfill({ status: 204 });
@@ -66,6 +73,13 @@ const shot = {
         await p.locator("#matches a").first().getAttribute("href"),
         /566s/,
       );
+      await p.locator("#trans").click();
+      await p.locator("#ask").fill("Đi lối nào?");
+      await p.locator("#sendask").click();
+      assert.equal(actions.length, 2);
+      assert.equal(actions[0].cmd, "translate");
+      assert.equal(actions[1].cmd, "ask");
+      assert.equal(actions[1].question, "Đi lối nào?");
       assert(
         await p.evaluate(
           () => document.documentElement.scrollWidth <= innerWidth,

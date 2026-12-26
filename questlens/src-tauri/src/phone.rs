@@ -1,4 +1,4 @@
-// Writes only through IPC. A LAN client only reads the current share.
+// LAN server for QuestLens mobile/iPad companion (read latest share + 2-way remote trigger/follow-up).
 use crate::system::{ps, run};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
@@ -9,7 +9,10 @@ use std::{
     thread,
     time::Duration,
 };
+use tauri::{AppHandle, Emitter, Manager};
+
 const PAGE: &str = include_str!("../../dist/mobile.html");
+
 #[derive(Default)]
 struct State {
     url: String,
@@ -18,68 +21,207 @@ struct State {
     latest: Option<Arc<String>>,
     version: u64,
     listener: Option<Arc<TcpListener>>,
+    app: Option<AppHandle>,
 }
+
 static STATE: LazyLock<Mutex<State>> = LazyLock::new(Default::default);
-fn reply(s: &mut TcpStream, status: &str, kind: &str, data: &str) {
-    let _=write!(s,"HTTP/1.1 {status}\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nX-Frame-Options: DENY\r\nX-Content-Type-Options: nosniff\r\nContent-Type: {kind}; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",data.len(),data);
+
+pub fn attach(app: AppHandle) {
+    if let Ok(mut g) = STATE.lock() {
+        g.app = Some(app);
+    }
 }
+
+fn reply(s: &mut TcpStream, status: &str, kind: &str, data: &str) {
+    let _ = write!(
+        s,
+        "HTTP/1.1 {status}\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nX-Frame-Options: DENY\r\nX-Content-Type-Options: nosniff\r\nContent-Type: {kind}; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+        data.len(),
+        data
+    );
+}
+
 fn handle(mut s: TcpStream) {
     let _ = s.set_read_timeout(Some(Duration::from_secs(3)));
     let _ = s.set_write_timeout(Some(Duration::from_secs(8)));
-    let mut buf = [0; 4096];
+    let mut buf = [0u8; 8192];
     let mut n = 0;
+    let mut header_end = None;
+    let mut content_len = 0usize;
     while n < buf.len() {
         match s.read(&mut buf[n..]) {
-            Ok(0) | Err(_) => return,
+            Ok(0) | Err(_) => {
+                if header_end.is_some() {
+                    break;
+                }
+                return;
+            }
             Ok(k) => n += k,
         }
-        if buf[..n].windows(4).any(|x| x == b"\r\n\r\n") {
-            break;
+        if header_end.is_none() {
+            if let Some(pos) = buf[..n].windows(4).position(|x| x == b"\r\n\r\n") {
+                let end = pos + 4;
+                header_end = Some(end);
+                let head = String::from_utf8_lossy(&buf[..end]);
+                content_len = head
+                    .lines()
+                    .find_map(|l| {
+                        let (k, v) = l.split_once(':')?;
+                        k.eq_ignore_ascii_case("content-length")
+                            .then(|| v.trim().parse::<usize>().ok())
+                            .flatten()
+                    })
+                    .unwrap_or(0)
+                    .min(2048);
+                if n >= end + content_len {
+                    break;
+                }
+            }
+        } else if let Some(end) = header_end {
+            if n >= end + content_len {
+                break;
+            }
         }
     }
-    let req = String::from_utf8_lossy(&buf[..n]);
-    let mut fields = req.split_ascii_whitespace();
+    let Some(end) = header_end else { return };
+    let head = String::from_utf8_lossy(&buf[..end]);
+    let mut fields = head.split_ascii_whitespace();
     let method = fields.next().unwrap_or("");
-    if method != "GET" && method != "HEAD" {
-        return;
-    }
     let raw_path = fields.next().unwrap_or("");
     let (clean_path, query) = raw_path.split_once('?').unwrap_or((raw_path, ""));
-    let (active, token, version, data) = {
+    let (active, token, version, data, app) = {
         let g = STATE.lock().unwrap();
-        (g.listener.is_some(), g.token.clone(), g.version, g.latest.clone())
+        (
+            g.listener.is_some(),
+            g.token.clone(),
+            g.version,
+            g.latest.clone(),
+            g.app.clone(),
+        )
     };
-    if active {
-        if clean_path == "/favicon.ico" {
-            return reply(&mut s, "204 No Content", "text/plain", "");
+    if !active {
+        return reply(&mut s, "404 Not Found", "text/plain", "");
+    }
+
+    if method == "POST" {
+        let is_action = clean_path == "/action"
+            || (!token.is_empty() && clean_path == format!("/{token}/action"));
+        if !is_action {
+            return reply(&mut s, "404 Not Found", "text/plain", "");
         }
-        let is_root = clean_path == "/"
-            || clean_path == "/index.html"
-            || (!token.is_empty()
-                && (clean_path == format!("/{token}") || clean_path == format!("/{token}/")));
-        if is_root {
-            return reply(&mut s, "200 OK", "text/html", if method == "HEAD" { "" } else { PAGE });
-        }
-        let is_latest = clean_path == "/latest"
-            || (!token.is_empty() && clean_path == format!("/{token}/latest"));
-        if is_latest {
-            let v = query
-                .split('&')
-                .find_map(|p| p.strip_prefix("v="))
-                .unwrap_or("");
-            if v == version.to_string() || (v == "empty" && data.is_none()) {
-                return reply(&mut s, "204 No Content", "application/json", "");
+        let body_end = (end + content_len).min(n);
+        let Ok(payload) = serde_json::from_slice::<Value>(&buf[end..body_end]) else {
+            return reply(
+                &mut s,
+                "400 Bad Request",
+                "application/json",
+                r#"{"error":"Dữ liệu không hợp lệ"}"#,
+            );
+        };
+        let cmd = payload["cmd"].as_str().unwrap_or("");
+        let Some(app) = app else {
+            return reply(
+                &mut s,
+                "503 Service Unavailable",
+                "application/json",
+                r#"{"error":"Ứng dụng PC chưa sẵn sàng"}"#,
+            );
+        };
+        match cmd {
+            "quick" | "translate" => match crate::lens::trigger(&app, cmd) {
+                Ok(()) => {
+                    return reply(
+                        &mut s,
+                        "200 OK",
+                        "application/json",
+                        r#"{"ok":true}"#,
+                    );
+                }
+                Err(e) => {
+                    return reply(
+                        &mut s,
+                        "409 Conflict",
+                        "application/json",
+                        &json!({"error": e}).to_string(),
+                    );
+                }
+            },
+            "ask" => {
+                let q = payload["question"].as_str().unwrap_or("").trim();
+                if q.is_empty() || q.len() > 500 {
+                    return reply(
+                        &mut s,
+                        "400 Bad Request",
+                        "application/json",
+                        r#"{"error":"Câu hỏi không hợp lệ"}"#,
+                    );
+                }
+                if let Some(hud) = app.get_webview_window("hud") {
+                    let _ = hud.emit("mobile-ask", q);
+                    return reply(
+                        &mut s,
+                        "200 OK",
+                        "application/json",
+                        r#"{"ok":true}"#,
+                    );
+                }
+                return reply(
+                    &mut s,
+                    "409 Conflict",
+                    "application/json",
+                    r#"{"error":"Hãy chụp ảnh trên PC trước rồi hỏi tiếp."}"#,
+                );
             }
-            let body = if method == "HEAD" {
-                ""
-            } else {
-                data.as_ref().map(|d| d.as_str()).unwrap_or("null")
-            };
-            return reply(&mut s, "200 OK", "application/json", body);
+            _ => {
+                return reply(
+                    &mut s,
+                    "400 Bad Request",
+                    "application/json",
+                    r#"{"error":"Lệnh không hỗ trợ"}"#,
+                );
+            }
         }
+    }
+
+    if method != "GET" && method != "HEAD" {
+        return reply(&mut s, "405 Method Not Allowed", "text/plain", "");
+    }
+
+    if clean_path == "/favicon.ico" {
+        return reply(&mut s, "204 No Content", "text/plain", "");
+    }
+    let is_root = clean_path == "/"
+        || clean_path == "/index.html"
+        || (!token.is_empty()
+            && (clean_path == format!("/{token}") || clean_path == format!("/{token}/")));
+    if is_root {
+        return reply(
+            &mut s,
+            "200 OK",
+            "text/html",
+            if method == "HEAD" { "" } else { PAGE },
+        );
+    }
+    let is_latest = clean_path == "/latest"
+        || (!token.is_empty() && clean_path == format!("/{token}/latest"));
+    if is_latest {
+        let v = query
+            .split('&')
+            .find_map(|p| p.strip_prefix("v="))
+            .unwrap_or("");
+        if v == version.to_string() || (v == "empty" && data.is_none()) {
+            return reply(&mut s, "204 No Content", "application/json", "");
+        }
+        let body = if method == "HEAD" {
+            ""
+        } else {
+            data.as_ref().map(|d| d.as_str()).unwrap_or("null")
+        };
+        return reply(&mut s, "200 OK", "application/json", body);
     }
     reply(&mut s, "404 Not Found", "text/plain", "")
 }
+
 fn start(g: &mut State, t: &str) -> Result<(), String> {
     if g.listener.is_some() {
         return Ok(());
@@ -118,11 +260,13 @@ fn start(g: &mut State, t: &str) -> Result<(), String> {
     });
     Ok(())
 }
+
 pub fn autostart() {
     if let Ok(mut g) = STATE.lock() {
         let _ = start(&mut g, "");
     }
 }
+
 pub fn command(encoded: &str) -> Result<String, String> {
     let mut d: Value =
         serde_json::from_slice(&STANDARD.decode(encoded).map_err(|_| "Dữ liệu web lỗi")?)
@@ -173,17 +317,21 @@ pub fn command(encoded: &str) -> Result<String, String> {
     }
     Ok(json!({"url":g.url,"api":!g.key.is_empty()}).to_string())
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn get(path: &str) -> String {
+    fn send_raw(req: &str) -> String {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
-        write!(client, "GET {path} HTTP/1.1\r\nHost: localhost\r\n\r\n").unwrap();
+        client.write_all(req.as_bytes()).unwrap();
         handle(listener.accept().unwrap().0);
         let mut out = String::new();
         client.read_to_string(&mut out).unwrap();
         out
+    }
+    fn get(path: &str) -> String {
+        send_raw(&format!("GET {path} HTTP/1.1\r\nHost: localhost\r\n\r\n"))
     }
     #[test]
     fn share_and_revoke() {
@@ -204,6 +352,10 @@ mod tests {
         assert!(data.contains("Everfrost") && !data.contains("mock-key"));
         assert!(get("/latest?v=1").contains("204 No Content"));
         assert!(get(&format!("/{t}/latest?v=1")).contains("204 No Content"));
+        let post_bad = send_raw(
+            "POST /action HTTP/1.1\r\nHost: localhost\r\nContent-Length: 2\r\n\r\n{}",
+        );
+        assert!(post_bad.contains("503 Service Unavailable") || post_bad.contains("400 Bad Request"));
         call(json!({"cmd":"stop"}));
         assert!(get("/").contains("404 Not Found"));
         assert!(get(&format!("/{t}")).contains("404 Not Found"));

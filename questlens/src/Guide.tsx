@@ -1,7 +1,10 @@
 import React from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { AiSettings } from "./AiSettings";
+import { qrMatrix } from "./qr";
+
 const win = getCurrentWindow();
 type Video = {
   id: { videoId: string };
@@ -16,7 +19,9 @@ type WebResult = {
   error?: string;
 };
 type WebCommand = "api" | "start" | "stop" | "status" | "publish" | "lookup";
+type Turn = { role: "user" | "assistant"; text: string };
 let heldImage = "";
+
 const call = async (
   cmd: WebCommand,
   fields: Record<string, unknown> = {},
@@ -38,6 +43,7 @@ const call = async (
   if (r.error) throw Error(r.error);
   return r;
 };
+
 function token() {
   let t = localStorage.getItem("ql-web-token");
   if (!t) {
@@ -46,6 +52,7 @@ function token() {
   }
   return t;
 }
+
 const button = (
   children: React.ReactNode,
   onClick: () => void,
@@ -55,6 +62,43 @@ const button = (
     {children}
   </button>
 );
+
+function QrSvg({ text }: { text: string }) {
+  const mat = React.useMemo(() => qrMatrix(text), [text]);
+  if (!mat) return null;
+  const n = mat.length;
+  const pad = 2;
+  const total = n + pad * 2;
+  const rects: React.ReactNode[] = [];
+  for (let r = 0; r < n; r++) {
+    for (let c = 0; c < n; c++) {
+      if (mat[r][c]) {
+        rects.push(
+          <rect key={r * n + c} x={c + pad} y={r + pad} width={1} height={1} />,
+        );
+      }
+    }
+  }
+  return (
+    <svg
+      role="img"
+      aria-label="Mã QR mở trên điện thoại"
+      viewBox={`0 0 ${total} ${total}`}
+      width={116}
+      height={116}
+      style={{
+        background: "#fff",
+        borderRadius: 10,
+        padding: 4,
+        flexShrink: 0,
+      }}
+      fill="#091118"
+    >
+      {rects}
+    </svg>
+  );
+}
+
 export function Panel({ compact = false }) {
   const [state, set] = React.useState<WebResult>({}),
     [msg, note] = React.useState(""),
@@ -86,28 +130,42 @@ export function Panel({ compact = false }) {
         fontSize: 14,
       }}
     >
-      <strong>{"Trang web điện thoại"}</strong>
+      <strong>{"Trang web điện thoại / iPad"}</strong>
       {state.url ? (
-        <div>
-          <div
-            style={{
-              overflowWrap: "anywhere",
-              padding: 7,
-            }}
-          >
-            {state.url}
+        <div
+          style={{
+            display: "flex",
+            gap: 12,
+            alignItems: "center",
+            flexWrap: "wrap",
+            marginTop: 6,
+          }}
+        >
+          {!compact && <QrSvg text={state.url} />}
+          <div style={{ flex: 1, minWidth: 180 }}>
+            <div
+              style={{
+                overflowWrap: "anywhere",
+                padding: "4px 0 8px",
+                color: "#8af2d5",
+              }}
+            >
+              {state.url}
+            </div>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              {button("Sao chép link", () =>
+                navigator.clipboard
+                  .writeText(state.url!)
+                  .then(() => note("Đã sao chép"))
+                  .catch(() => note("Chọn địa chỉ rồi nhấn Ctrl + C.")),
+              )}
+              {button("Dừng chia sẻ", async () => {
+                await run("stop");
+                localStorage.removeItem("ql-web-token");
+                localStorage.setItem("ql-url", crypto.randomUUID());
+              })}
+            </div>
           </div>
-          {button("Sao chép link", () =>
-            navigator.clipboard
-              .writeText(state.url!)
-              .then(() => note("Đã sao chép"))
-              .catch(() => note("Chọn địa chỉ rồi nhấn Ctrl + C.")),
-          )}
-          {button("Dừng chia sẻ", async () => {
-            await run("stop");
-            localStorage.removeItem("ql-web-token");
-            localStorage.setItem("ql-url", crypto.randomUUID());
-          })}
         </div>
       ) : (
         button("Bật trang web", async () => {
@@ -119,7 +177,7 @@ export function Panel({ compact = false }) {
       )}
       <p>
         {
-          "Mở link một lần trên điện thoại cùng mạng riêng. Trang tự nhận ảnh khi bấm Chia sẻ. Khi chia sẻ, các thiết bị cùng mạng có thể mở địa chỉ này. HTTP không mã hóa."
+          "Quét mã QR hoặc mở link trên điện thoại/iPad cùng Wi-Fi. Có thể chụp từ xa, dịch nhanh và hỏi tiếp AI ngay trên điện thoại. HTTP nội bộ không mã hóa."
         }
       </p>
       {!compact && (
@@ -134,7 +192,7 @@ export function Panel({ compact = false }) {
           </summary>
           <p>
             {
-              "Danh mục có sẵn không cần khóa. Tìm trực tuyến chỉ gửi từ khóa và dùng hạn mức YouTube Data API v3. Khóa này giữ trong phiên."
+              "Không cần khóa vẫn có nút mở nhanh YouTube, Google và Wiki theo đúng tên game. Khóa YouTube Data API v3 chỉ dùng để nhúng sẵn kết quả video."
             }
           </p>
           {!state.api && (
@@ -172,6 +230,7 @@ export function Panel({ compact = false }) {
     </div>
   );
 }
+
 function place(s: string) {
   const lines = s
     .split(/\r?\n/)
@@ -191,6 +250,7 @@ function place(s: string) {
     ""
   ).replace(/ever\s*frost/i, "Everfrost");
 }
+
 async function chest(image: string) {
   const im = new Image();
   im.src = "data:image/png;base64," + image;
@@ -216,14 +276,16 @@ async function chest(image: string) {
       if (k < 8 || k > 48) continue;
       const at = (dx: number, dy: number) =>
         white[(y + Math.round(k * dy)) * w + x + Math.round(k * dx)] || 0;
-      if (!(
-        at(0.2, 0.22) &&
-        at(0.8, 0.22) &&
-        at(0.1, 0.65) &&
-        at(0.9, 0.65) &&
-        at(0.2, 0.9) &&
-        at(0.8, 0.9)
-      ))
+      if (
+        !(
+          at(0.2, 0.22) &&
+          at(0.8, 0.22) &&
+          at(0.1, 0.65) &&
+          at(0.9, 0.65) &&
+          at(0.2, 0.9) &&
+          at(0.8, 0.9)
+        )
+      )
         continue;
       if (
         at(0.5, 0.65) ||
@@ -239,6 +301,7 @@ async function chest(image: string) {
     }
   return false;
 }
+
 const terms: Record<string, string> = {
   "Tự nhận diện": "guide",
   Rương: "treasure chest entrance",
@@ -250,10 +313,12 @@ const terms: Record<string, string> = {
   Boss: "boss fight",
   Khác: "guide",
 };
+
 const seenVideos = new Map<
   string,
   { until: number; task: Promise<WebResult> }
 >();
+
 async function videos(query: string): Promise<WebResult> {
   const now = Date.now(),
     old = seenVideos.get(query);
@@ -273,24 +338,45 @@ async function videos(query: string): Promise<WebResult> {
     seenVideos.delete(query);
   return response;
 }
+
+function cleanAnswer(raw: string) {
+  return raw.replace(/^(?:TARGET|KIND):[^\n]*/gim, "").trim() || raw;
+}
+
 export function Guide({
   image,
   text,
   read,
+  game = "",
+  autoAction = "",
+  initialAnswer = "",
+  onAnswer,
 }: {
   image: string;
   text: string;
   read: () => Promise<string>;
+  game?: string;
+  autoAction?: string;
+  initialAnswer?: string;
+  onAnswer?: (answer: string) => void;
 }) {
+  const savedGame = (localStorage.getItem("ql-game") || "").trim();
+  const [activeGame, setGame] = React.useState(savedGame || game);
   const [question, ask] = React.useState(""),
+    [followUp, setFollowUp] = React.useState(""),
+    [chat, setChat] = React.useState<Turn[]>(
+      initialAnswer ? [{ role: "assistant", text: cleanAnswer(initialAnswer) }] : [],
+    ),
     [sharing, share] = React.useState(false);
+
   React.useEffect(() => {
     heldImage = "";
   }, []);
-  const [open, set] = React.useState(false),
+
+  const [open, set] = React.useState(Boolean(initialAnswer)),
     [area, edit] = React.useState(""),
     [topic, choose] = React.useState("Tự nhận diện"),
-    [answer, result] = React.useState(""),
+    [answer, result] = React.useState(initialAnswer),
     [msg, note] = React.useState(""),
     [thinking, wait] = React.useState(false),
     busy = thinking || sharing,
@@ -298,10 +384,16 @@ export function Guide({
     [active, refresh] = React.useState(0);
   const [auto, trigger] = React.useState(0),
     mode = React.useRef(false),
+    pendingQuestion = React.useRef(""),
+    autoFired = React.useRef(false),
     details = React.useRef<HTMLDetailsElement>(null);
   const live = React.useRef(true),
     sending = React.useRef(false);
-  function vision() {
+
+  function vision(customQuestion?: string) {
+    const q = (customQuestion ?? question).trim();
+    pendingQuestion.current = q || "Hướng dẫn mục tiêu trong ảnh";
+    if (customQuestion !== undefined) ask(customQuestion);
     mode.current = true;
     set(true);
     note(
@@ -309,10 +401,12 @@ export function Guide({
     );
     trigger((x) => x + 1);
   }
+
   function translateVi() {
-    ask(
-      "Dịch toàn bộ chữ, hội thoại hoặc mô tả nhiệm vụ trong ảnh sang tiếng Việt tự nhiên, ngắn gọn. Giữ nguyên tên riêng địa danh hoặc nhân vật.",
-    );
+    const q =
+      "Dịch toàn bộ chữ, hội thoại hoặc mô tả nhiệm vụ trong ảnh sang tiếng Việt tự nhiên, ngắn gọn. Giữ nguyên tên riêng địa danh hoặc nhân vật.";
+    ask(q);
+    pendingQuestion.current = "Dịch sang tiếng Việt";
     mode.current = true;
     set(true);
     note(
@@ -320,11 +414,49 @@ export function Guide({
     );
     trigger((x) => x + 1);
   }
+
+  function askFollowUp(nextQ?: string) {
+    const q = (nextQ ?? followUp).trim();
+    if (!q || busy) return;
+    setFollowUp("");
+    setChat((prev) => [...prev, { role: "user", text: q }]);
+    vision(q);
+  }
+
+  React.useEffect(() => {
+    if (autoAction === "translate" && !autoFired.current) {
+      autoFired.current = true;
+      translateVi();
+    }
+  }, [autoAction]);
+
+  const askRef = React.useRef(askFollowUp);
+  askRef.current = askFollowUp;
+  React.useEffect(() => {
+    const off = listen<string>("mobile-ask", (e) => {
+      const q = String(e.payload || "").trim();
+      if (q) askRef.current(q);
+    });
+    return () => {
+      void off.then((f) => f()).catch(() => {});
+    };
+  }, []);
+
   React.useEffect(() => {
     if (open && auto && details.current) details.current.open = true;
   }, [open, auto]);
+
   async function complete(value: string) {
     result(value);
+    if (value) {
+      onAnswer?.(value);
+      const cleaned = cleanAnswer(value);
+      setChat((prev) => {
+        const last = prev[prev.length - 1];
+        if (last?.role === "assistant" && last.text === cleaned) return prev;
+        return [...prev, { role: "assistant", text: cleaned }];
+      });
+    }
     if (!value || !mode.current || !live.current) return;
     mode.current = false;
     try {
@@ -334,6 +466,7 @@ export function Guide({
       note(String(e));
     }
   }
+
   async function lens() {
     try {
       const a = Uint8Array.from(atob(image), (x) => x.charCodeAt(0));
@@ -354,12 +487,22 @@ export function Guide({
       );
     }
   }
+
+  async function openExternal(url: string) {
+    try {
+      await invoke("open_url", { url });
+    } catch (e) {
+      note("Không mở được trình duyệt: " + String(e));
+    }
+  }
+
   React.useEffect(() => {
     live.current = true;
     return () => {
       live.current = false;
     };
   }, []);
+
   async function send(guidance: string) {
     if (sending.current || !live.current) return;
     sending.current = true;
@@ -377,6 +520,7 @@ export function Guide({
           data: {
             time,
             image,
+            game: activeGame.trim(),
             answer: guidance,
             ...data,
           },
@@ -415,7 +559,9 @@ export function Guide({
                 : /quest|nhiệm vụ/i.test(ocr)
                   ? "Nhiệm vụ"
                   : "Tự nhận diện";
-      const query = 'Crimson Desert "' + a + '" ' + terms[target];
+      const gamePrefix = activeGame.trim();
+      const query =
+        (gamePrefix ? gamePrefix + " " : "") + '"' + a + '" ' + terms[target];
       const ok =
         a.length > 2 &&
         !/[?？]|https?:|\b(how to|where is|làm sao|ở đâu)\b/i.test(a) &&
@@ -424,6 +570,12 @@ export function Guide({
         );
       if (!live.current || localStorage.getItem("ql-web-token") !== t) return;
       const r = ok ? await videos(query) : {};
+      const gameMatch = gamePrefix
+        ? new RegExp(
+            gamePrefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+"),
+            "i",
+          )
+        : null;
       await publish({
         area: a,
         topic: target,
@@ -437,7 +589,8 @@ export function Guide({
               )
             )
               return false;
-            if (!/crimson\s+desert/i.test(title + " " + summary)) return false;
+            if (gameMatch && !gameMatch.test(title + " " + summary))
+              return false;
             if (
               target === "Rương" &&
               /\b(boss fight|boss battle|skill tree|build guide)\b/i.test(
@@ -467,7 +620,7 @@ export function Guide({
             : !ok
               ? " · Chụp bản đồ lớn hoặc điền tên địa điểm."
               : r.missing
-                ? " · Chỉ tra danh mục trên máy."
+                ? " · Có thể bấm nút mở nhanh YouTube/Google/Wiki bên dưới."
                 : ""),
       );
     } catch (e) {
@@ -477,11 +630,26 @@ export function Guide({
       share(false);
     }
   }
+
+  const searchTerm = (
+    area.trim() ||
+    answer
+      .replace(/[*`#]/g, "")
+      .match(/^\s*TARGET:[ \t]*([^\n]{3,80})$/im)?.[1]
+      ?.trim() ||
+    place(text)
+  ).trim();
+  const quickQuery = encodeURIComponent(
+    [activeGame.trim(), searchTerm, terms[topic] || "guide"]
+      .filter(Boolean)
+      .join(" "),
+  );
+
   return (
     <React.Fragment>
       {button("Chia sẻ", () => send(answer), busy)}
       {button("Dịch tiếng Việt", translateVi, busy)}
-      {button("Tìm bằng ảnh", vision, busy)}
+      {button("Tìm bằng ảnh", () => vision(), busy)}
       {button(
         "Hướng dẫn",
         () => {
@@ -497,11 +665,22 @@ export function Guide({
               className="grow cursor-move"
               onMouseDown={() => win.startDragging()}
             >
-              {"◈　Hướng dẫn · Web"}
+              {"◈　Hướng dẫn · " + (activeGame.trim() || "Mọi game")}
             </strong>
             {button("Quay lại", () => set(false), false)}
           </div>
           <div className="choices">
+            <input
+              aria-label="Tên game"
+              value={activeGame}
+              disabled={busy}
+              maxLength={80}
+              onChange={(e) => {
+                setGame(e.target.value);
+                localStorage.setItem("ql-game", e.target.value.trim());
+              }}
+              placeholder="Tên game (tự nhận diện)"
+            />
             <select
               aria-label="Mục tiêu"
               value={topic}
@@ -546,17 +725,86 @@ export function Guide({
               result("");
             }}
           />
-          {button("Phân tích và trả lời", vision, busy)}
-          {button("Chia sẻ lên web và tìm", () => send(answer), busy)}
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            {button("Phân tích và trả lời", () => vision(), busy)}
+            {button("Chia sẻ lên web và tìm", () => send(answer), busy)}
+            {button("Google Lens", lens, busy)}
+          </div>
           {msg && <p role="status">{msg}</p>}
-          <Panel compact={true} key={active} />
-          {button("Google Lens · Sao chép ảnh và mở", lens, busy)}
-          {answer && (
-            <div className="advice">
-              {answer.replace(/^(?:TARGET|KIND):[^\n]*/gim, "").trim() ||
-                answer}
+          {(activeGame.trim() || searchTerm) && (
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>
+              {button(
+                "YouTube ↗",
+                () =>
+                  openExternal(
+                    "https://www.youtube.com/results?search_query=" + quickQuery,
+                  ),
+                false,
+              )}
+              {button(
+                "Google ↗",
+                () => openExternal("https://www.google.com/search?q=" + quickQuery),
+                false,
+              )}
+              {button(
+                "Wiki ↗",
+                () =>
+                  openExternal(
+                    "https://www.google.com/search?q=" +
+                      quickQuery +
+                      "%20wiki%20walkthrough",
+                  ),
+                false,
+              )}
             </div>
           )}
+          {chat.length > 0 && (
+            <div className="advice">
+              {chat.map((m, i) => (
+                <div
+                  key={i}
+                  style={{
+                    marginTop: i ? 8 : 0,
+                    paddingTop: i ? 8 : 0,
+                    borderTop: i ? "1px solid #234154" : undefined,
+                  }}
+                >
+                  {m.role === "user" && (
+                    <strong style={{ color: "#8af2d5", display: "block" }}>
+                      {"Bạn: " + m.text}
+                    </strong>
+                  )}
+                  {m.role === "assistant" && m.text}
+                </div>
+              ))}
+              <div style={{ display: "flex", gap: 6, marginTop: 10 }}>
+                <input
+                  aria-label="Hỏi tiếp AI"
+                  value={followUp}
+                  disabled={busy}
+                  maxLength={300}
+                  style={{
+                    flex: 1,
+                    background: "#071720",
+                    color: "#efffff",
+                    padding: "6px 8px",
+                    borderRadius: 8,
+                    border: "1px solid #2b4c63",
+                  }}
+                  placeholder="Hỏi tiếp trên cùng ảnh (vd: đi trái hay phải?)"
+                  onChange={(e) => setFollowUp(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      askFollowUp();
+                    }
+                  }}
+                />
+                {button("Hỏi tiếp", () => askFollowUp(), busy || !followUp.trim())}
+              </div>
+            </div>
+          )}
+          <Panel compact={true} key={active} />
           <details ref={details}>
             <summary>{"Phân tích hình ảnh bằng AI"}</summary>
             {button(
@@ -584,10 +832,12 @@ export function Guide({
               job={{
                 image,
                 extra,
+                game: activeGame,
                 area,
                 question,
                 topic,
                 text,
+                history: chat,
                 wait,
                 result: complete,
                 auto: mode.current ? auto : 0,

@@ -13,6 +13,10 @@ type Shot = {
   error?: string;
   manual?: boolean;
   region?: number[];
+  game?: string;
+  auto?: string;
+  answer?: string;
+  time?: number;
   seq?: number;
 };
 
@@ -23,8 +27,13 @@ const tabs = {
   steam: "Steam",
   settings: "Cài đặt",
 };
-const actions = ["Chụp vùng game", "Khoanh vùng tự do", "Ẩn hoặc hiện Overlay"];
-const keys = ["Q", "S", "H"];
+const actions = [
+  "Chụp vùng game",
+  "Khoanh vùng tự do",
+  "Ẩn hoặc hiện Overlay",
+  "Dịch nhanh phụ đề",
+];
+const keys = ["Q", "S", "H", "T"];
 const lens = (cmd: string, extra = {}) => invoke("lens", { cmd, ...extra });
 function Settings() {
   const [masks, set] = useState<number[]>([]),
@@ -51,22 +60,34 @@ function Settings() {
         <AiSettings />
       </section>
       <section>
-        <h2>{"Vùng nhiệm vụ"}</h2>
+        <h2>{"Vùng nhiệm vụ & phụ đề"}</h2>
         <p>
           {
-            "Alt + Q chụp cạnh bản đồ nhỏ ở góc dưới trái. Dùng Alt + S để khoanh vùng khác rồi bấm “Lưu cho Alt + Q”."
+            "Alt + Q chụp vùng nhiệm vụ (mặc định góc dưới trái). Alt + T chụp vùng phụ đề (mặc định giữa dưới) và dịch thẳng sang tiếng Việt. Dùng Alt + S để khoanh vùng mới rồi lưu cho Alt + Q hoặc Alt + T."
           }
         </p>
-        <button
-          className="chip my-3"
-          onClick={() =>
-            lens("reset_region")
-              .then(() => note("Đã đặt lại vùng góc dưới trái."))
-              .catch((C) => note(String(C)))
-          }
-        >
-          {"Đặt lại vùng mặc định"}
-        </button>
+        <div className="row my-3">
+          <button
+            className="chip"
+            onClick={() =>
+              lens("reset_region")
+                .then(() => note("Đã đặt lại vùng Alt + Q."))
+                .catch((C) => note(String(C)))
+            }
+          >
+            {"Đặt lại vùng Alt + Q"}
+          </button>
+          <button
+            className="chip"
+            onClick={() =>
+              lens("reset_subtitle_region")
+                .then(() => note("Đã đặt lại vùng phụ đề Alt + T."))
+                .catch((C) => note(String(C)))
+            }
+          >
+            {"Đặt lại vùng Alt + T"}
+          </button>
+        </div>
         <div role="status">{message}</div>
         <h2>Phím tắt và tay cầm</h2>
         <p>
@@ -132,6 +153,7 @@ function Hub() {
     new URLSearchParams(location.search).get("tab") || "home",
   );
   const [status, note] = useState("");
+  const [game, setGame] = useState(() => localStorage.getItem("ql-game") || "");
   useEffect(() => {
     const off = [
       listen<string>("navigate", (e) => select(e.payload)),
@@ -162,22 +184,47 @@ function Hub() {
         {tab === "home" ? (
           <>
             <section className="hero">
-              <small>CHỤP MÀN HÌNH　/　DXGI</small>
-              <h1>Crimson Desert</h1>
+              <small>TRỢ LÝ CHƠI GAME　/　DXGI + AI</small>
+              <h1>{game.trim() || "Mọi game PC"}</h1>
               <p>
-                Alt + Q chụp cạnh bản đồ nhỏ ở góc dưới trái. Dùng Alt + S để
-                chọn vùng khác. Bấm “Chia sẻ” để mở trên điện thoại.
+                Alt + Q chụp vùng nhiệm vụ, Alt + T dịch nhanh phụ đề sang tiếng
+                Việt, Alt + S khoanh vùng tự do. Quét mã QR bên dưới để dùng
+                điện thoại/iPad làm màn hình phụ 2 chiều.
               </p>
+              <div className="row mt-3">
+                <input
+                  aria-label="Game đang chơi"
+                  value={game}
+                  maxLength={80}
+                  onChange={(e) => {
+                    setGame(e.target.value);
+                    localStorage.setItem("ql-game", e.target.value.trim());
+                  }}
+                  placeholder="Tên game đang chơi (để trống để tự nhận diện)"
+                  style={{ flex: 1, minWidth: 220 }}
+                />
+                {game && (
+                  <button
+                    className="chip"
+                    onClick={() => {
+                      setGame("");
+                      localStorage.removeItem("ql-game");
+                    }}
+                  >
+                    Tự nhận diện
+                  </button>
+                )}
+              </div>
             </section>
             <Panel />
-            <div className="grid grid-cols-3 gap-3 my-4">
+            <div className="grid grid-cols-2 gap-3 my-4">
               {actions.map((a, i) => (
                 <button
                   className="panel"
                   key={a}
                   onClick={() =>
-                    lens(["quick", "select", "toggle"][i]).catch((e) =>
-                      note(String(e)),
+                    lens(["quick", "select", "toggle", "translate"][i]).catch(
+                      (e) => note(String(e)),
                     )
                   }
                 >
@@ -208,9 +255,12 @@ function Hub() {
 }
 function Overlay() {
   const selector = win.label === "selector";
-  const [shot, set] = useState<Shot>({});
+  const [shots, setShots] = useState<Shot[]>([]);
+  const [idx, setIdx] = useState(0);
+  const shot = shots[idx] || {};
   const origin = useRef<number[] | undefined>(undefined);
   const [box, draw] = useState<number[]>();
+  const seqRef = useRef(0);
   const close = () => lens("close");
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -218,9 +268,19 @@ function Overlay() {
     };
     window.addEventListener("keydown", key);
     const refresh = () =>
-      void invoke<typeof shot>("lens", {
+      void invoke<Shot>("lens", {
         cmd: selector ? "background" : "preview",
-      }).then((v) => set((prev) => ({ ...v, seq: (prev.seq ?? 0) + 1 })));
+      }).then((v) => {
+        seqRef.current += 1;
+        const next: Shot = { ...v, seq: seqRef.current, time: Date.now() };
+        if (selector) {
+          setShots([next]);
+          setIdx(0);
+        } else {
+          setShots((prev) => [next, ...prev].slice(0, 15));
+          setIdx(0);
+        }
+      });
     const off = listen("refresh", refresh);
     refresh();
     return () => {
@@ -309,8 +369,37 @@ function Overlay() {
           className="grow cursor-move"
           onMouseDown={() => win.startDragging()}
         >
-          ◈　QuestLens
+          ◈　QuestLens{shot.game ? " · " + shot.game : ""}
         </strong>
+        {shots.length > 1 && (
+          <select
+            aria-label="Lịch sử chụp"
+            value={idx}
+            onChange={(e) => setIdx(+e.target.value)}
+            style={{
+              background: "#0c1b29",
+              color: "#aef7df",
+              border: "1px solid #2b4c63",
+              borderRadius: 6,
+              padding: "2px 6px",
+              fontSize: 12,
+            }}
+          >
+            {shots.map((s, i) => (
+              <option key={s.seq || i} value={i}>
+                {i === 0 ? "Mới nhất" : `Ảnh #${shots.length - i}`}
+                {s.time
+                  ? " · " +
+                    new Date(s.time).toLocaleTimeString("vi-VN", {
+                      hour: "2-digit",
+                      minute: "2-digit",
+                      second: "2-digit",
+                    })
+                  : ""}
+              </option>
+            ))}
+          </select>
+        )}
         <button onClick={close}>Đóng ×</button>
       </header>
       {shot.image ? (
@@ -318,7 +407,7 @@ function Overlay() {
       ) : (
         <p>
           {shot.error ||
-            "Alt + Q chụp nhanh vùng nhiệm vụ. Alt + S cho phép kéo chọn vùng."}
+            "Alt + Q chụp nhanh vùng nhiệm vụ. Alt + T dịch nhanh phụ đề. Alt + S kéo chọn vùng."}
         </p>
       )}
       {shot.image && (
@@ -326,11 +415,21 @@ function Overlay() {
           image={shot.image}
           manual={shot.manual}
           region={shot.region}
+          game={shot.game}
+          autoAction={idx === 0 ? shot.auto : ""}
+          initialAnswer={shot.answer}
+          onAnswer={(ans) => {
+            const seq = shot.seq;
+            setShots((prev) =>
+              prev.map((s) => (s.seq === seq ? { ...s, answer: ans } : s)),
+            );
+          }}
           key={shot.seq}
         />
       )}
       <footer>
-        <button onClick={() => lens("quick")}>Alt + Q　Chụp nhanh</button>
+        <button onClick={() => lens("quick")}>Alt + Q　Chụp</button>
+        <button onClick={() => lens("translate")}>Alt + T　Dịch nhanh</button>
         <button onClick={() => lens("select")}>Alt + S　Chọn vùng</button>
       </footer>
     </section>
@@ -380,7 +479,7 @@ function Updater() {
   return (
     <div className="updates">
       <div>
-        <small>{"QUESTLENS　v0.4.2"}</small>
+        <small>{"QUESTLENS　v0.5.0"}</small>
         <button disabled={busy} onClick={check}>
           {busy
             ? "Đang xử lý…"
@@ -411,10 +510,18 @@ function CaptureActions({
   image,
   region,
   manual,
+  game,
+  autoAction,
+  initialAnswer,
+  onAnswer,
 }: {
   image: string;
   region?: number[];
   manual?: boolean;
+  game?: string;
+  autoAction?: string;
+  initialAnswer?: string;
+  onAnswer?: (answer: string) => void;
 }) {
   const [status, note] = React.useState(""),
     [busy, setBusy] = React.useState(false),
@@ -519,20 +626,42 @@ function CaptureActions({
         <button disabled={busy} onClick={readText}>
           {"Đọc chữ"}
         </button>
-        <Guide image={image} text={text} read={readText} />
+        <Guide
+          image={image}
+          text={text}
+          read={readText}
+          game={game}
+          autoAction={autoAction}
+          initialAnswer={initialAnswer}
+          onAnswer={onAnswer}
+        />
         {manual && region && (
-          <button
-            disabled={busy}
-            onClick={() =>
-              lens("pin", {
-                region,
-              })
-                .then(() => note("Đã lưu vùng cho Alt + Q và tay cầm."))
-                .catch((y) => note(String(y)))
-            }
-          >
-            {"Lưu cho Alt + Q"}
-          </button>
+          <>
+            <button
+              disabled={busy}
+              onClick={() =>
+                lens("pin", {
+                  region,
+                })
+                  .then(() => note("Đã lưu vùng cho Alt + Q và tay cầm."))
+                  .catch((y) => note(String(y)))
+              }
+            >
+              {"Lưu cho Alt + Q"}
+            </button>
+            <button
+              disabled={busy}
+              onClick={() =>
+                lens("pin_subtitle", {
+                  region,
+                })
+                  .then(() => note("Đã lưu vùng phụ đề cho Alt + T."))
+                  .catch((y) => note(String(y)))
+              }
+            >
+              {"Lưu cho Alt + T"}
+            </button>
+          </>
         )}
         {text && (
           <button

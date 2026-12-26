@@ -71,6 +71,7 @@ fn main() {
             ai::ai_key,
             ai::vision,
             ai::open_key_page,
+            ai::open_url,
             system::read_text,
             steam::steam_check,
             steam::steam_action,
@@ -78,6 +79,7 @@ fn main() {
         ])
         .setup(|app| {
             lens::setup(app.handle());
+            phone::attach(app.handle().clone());
             phone::autostart();
             steam::monitor(app.handle().clone());
             let menu = MenuBuilder::new(app)

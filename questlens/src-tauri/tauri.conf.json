@@ -1,6 +1,6 @@
 {
   "productName": "QuestLens",
-  "version": "0.4.2",
+  "version": "0.5.0",
   "identifier": "vn.zinit.questlens",
   "build": {
     "frontendDist": "../dist",

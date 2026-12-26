@@ -112,21 +112,58 @@
       display: block;
       margin-top: 10px;
     }
+    .bar {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .bar button {
+      margin: 0;
+    }
+    .askrow {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+    .askrow input {
+      margin: 0;
+      flex: 1;
+    }
+    .askrow button {
+      margin: 0;
+      width: auto;
+      white-space: nowrap;
+    }
   </style>
   <main>
     <header>◈ QuestLens <span id="status">Đang kết nối…</span></header>
     <h1 id="name">Chờ ảnh từ PC</h1>
     <small id="time"
-      >Chụp vùng game và bấm Chia sẻ trong QuestLens. Giữ trang này để nhận ảnh
-      tiếp theo.</small
+      >Chụp vùng game trên PC hoặc bấm nút điều khiển từ xa bên dưới.</small
     >
+    <section id="remote">
+      <div class="bar">
+        <button id="cap">📷 Chụp PC</button>
+        <button id="trans">🇻🇳 Dịch nhanh PC</button>
+      </div>
+      <div class="askrow" style="margin-top: 8px">
+        <input
+          id="ask"
+          maxlength="500"
+          autocomplete="off"
+          placeholder="Hỏi tiếp AI từ điện thoại (vd: đi lối nào?)"
+        />
+        <button id="sendask">Hỏi AI</button>
+      </div>
+      <small id="remotemsg"></small>
+    </section>
     <section id="searchbox">
       <label
-        >Tìm hang, nhiệm vụ hoặc mục tiêu<input
+        >Tìm nhiệm vụ, địa điểm hoặc mục tiêu<input
           id="edit"
           maxlength="140"
           autocomplete="off"
-          placeholder="Ví dụ Frozen Soul Cave"
+          placeholder="Ví dụ Frozen Soul Cave hoặc tên nhiệm vụ"
       /></label>
       <select id="topic" aria-label="Loại mục tiêu"></select>
       <button id="find">Tìm kiếm</button>
