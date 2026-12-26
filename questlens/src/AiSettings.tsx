@@ -93,6 +93,18 @@ export function AiSettings({
       writeSetting(name, value);
       refresh((v) => v + 1);
     };
+  const activeModel = setting(provider + ".model", config.model).trim();
+  const fallbackKey = fallbacks.join(",");
+  React.useEffect(() => {
+    void invoke("ai_prefs", {
+      prefs: {
+        provider,
+        model: activeModel,
+        search: web,
+        fallbacks: fallbackKey ? fallbackKey.split(",") : [],
+      },
+    }).catch(() => {});
+  }, [provider, activeModel, web, fallbackKey]);
   React.useEffect(() => {
     const reload = () => {
         setInput("");

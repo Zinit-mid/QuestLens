@@ -69,6 +69,7 @@ fn main() {
             lens,
             minimize_to_tray,
             ai::ai_key,
+            ai::ai_prefs,
             ai::vision,
             ai::open_key_page,
             ai::open_url,

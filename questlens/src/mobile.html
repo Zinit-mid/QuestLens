@@ -134,29 +134,63 @@
       width: auto;
       white-space: nowrap;
     }
+    .turn {
+      padding: 8px 0;
+      border-top: 1px solid #234154;
+    }
+    .turn:first-child {
+      padding-top: 0;
+      border-top: none;
+    }
+    .turn.user {
+      color: #8af2d5;
+      font-weight: 600;
+    }
+    .aierr {
+      color: #ffc78d;
+    }
+    button.primary {
+      background: #87e7cb;
+      color: #092722;
+      font-weight: 700;
+    }
   </style>
   <main>
     <header>◈ QuestLens <span id="status">Đang kết nối…</span></header>
     <h1 id="name">Chờ ảnh từ PC</h1>
     <small id="time"
-      >Chụp vùng game trên PC hoặc bấm nút điều khiển từ xa bên dưới.</small
+      >Chụp vùng game trên PC (Alt+Q / Alt+S / Alt+T) — ảnh sẽ gửi thẳng sang
+      đây mà không hiện khung đè lên game.</small
     >
     <section id="remote">
       <div class="bar">
         <button id="cap">📷 Chụp PC</button>
-        <button id="trans">🇻🇳 Dịch nhanh PC</button>
+        <button id="trans">🇻🇳 Chụp &amp; Dịch</button>
+      </div>
+      <div id="imgactions" class="bar" style="margin-top: 8px" hidden>
+        <button id="analyze" class="primary">🤖 Phân tích ảnh (AI)</button>
+        <button id="transcur">🇻🇳 Dịch ảnh này</button>
+      </div>
+      <div id="pinbox" class="bar" style="margin-top: 8px" hidden>
+        <button id="pinq">📌 Lưu vùng Alt+Q</button>
+        <button id="pint">📌 Lưu phụ đề Alt+T</button>
       </div>
       <div class="askrow" style="margin-top: 8px">
         <input
           id="ask"
           maxlength="500"
           autocomplete="off"
-          placeholder="Hỏi tiếp AI từ điện thoại (vd: đi lối nào?)"
+          placeholder="Hỏi AI trên điện thoại (vd: lối vào rương ở đâu?)"
         />
-        <button id="sendask">Hỏi AI</button>
+        <button id="sendask" class="primary">Hỏi AI</button>
       </div>
       <small id="remotemsg"></small>
     </section>
+    <div id="shotbox" hidden>
+      <img id="shot" alt="Vùng game mới nhất" />
+    </div>
+    <p id="message"></p>
+    <section id="ai" hidden></section>
     <section id="searchbox">
       <label
         >Tìm nhiệm vụ, địa điểm hoặc mục tiêu<input
@@ -168,11 +202,6 @@
       <select id="topic" aria-label="Loại mục tiêu"></select>
       <button id="find">Tìm kiếm</button>
     </section>
-    <div id="shotbox" hidden>
-      <img id="shot" alt="Vùng game mới nhất" />
-    </div>
-    <p id="message"></p>
-    <section id="ai" hidden></section>
     <div id="matches"></div>
     <div id="other"></div>
   </main>

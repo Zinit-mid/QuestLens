@@ -78,7 +78,7 @@ jobs:
           $tag = "v${{ steps.pkg.outputs.version }}"
           $zip = "${{ steps.pkg.outputs.zip }}"
           Copy-Item release-update.json update.json -Force
-          gh release create $tag $zip update.json --target $env:GITHUB_SHA --title "QuestLens ${{ steps.pkg.outputs.version }}" --notes "Nâng cấp lớn trợ lý chơi game v0.5.0: hỗ trợ mọi game (tự nhận diện cửa sổ game + chọn tên game), phím tắt Alt+T dịch nhanh phụ đề 1 bấm và lưu riêng 2 vùng chụp, gọi AI trực tiếp qua Rust nhanh hơn kèm hỏi tiếp (follow-up) và lịch sử 15 ảnh, mã QR + điều khiển 2 chiều từ điện thoại/iPad, và nút mở nhanh YouTube/Google/Wiki không cần API key."
+          gh release create $tag $zip update.json --target $env:GITHUB_SHA --title "QuestLens ${{ steps.pkg.outputs.version }}" --notes "Chế độ màn hình phụ không đè lên game (v0.5.1): chụp màn hình (Alt+Q / Alt+S / Alt+T) tự gửi thẳng ảnh sang điện thoại/iPad mà không bật khung QuestLens đè lên game; toàn bộ dịch ảnh, phân tích AI, hỏi đáp nối tiếp, ghim vùng và tìm hướng dẫn thực hiện trực tiếp trên điện thoại/iPad."
           if ($LASTEXITCODE) { throw "Release failed" }
       - name: Migrate the QuestLens 0.3.2 update channel
         if: github.ref == 'refs/heads/main' && steps.pkg.outputs.version == '0.4.0'

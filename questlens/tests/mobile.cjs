@@ -73,13 +73,15 @@ const shot = {
         await p.locator("#matches a").first().getAttribute("href"),
         /566s/,
       );
+      await p.locator("#analyze").click();
       await p.locator("#trans").click();
       await p.locator("#ask").fill("Đi lối nào?");
       await p.locator("#sendask").click();
-      assert.equal(actions.length, 2);
-      assert.equal(actions[0].cmd, "translate");
-      assert.equal(actions[1].cmd, "ask");
-      assert.equal(actions[1].question, "Đi lối nào?");
+      assert.equal(actions.length, 3);
+      assert.equal(actions[0].cmd, "analyze");
+      assert.equal(actions[1].cmd, "translate");
+      assert.equal(actions[2].cmd, "ask");
+      assert.equal(actions[2].question, "Đi lối nào?");
       assert(
         await p.evaluate(
           () => document.documentElement.scrollWidth <= innerWidth,

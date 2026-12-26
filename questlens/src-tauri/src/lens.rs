@@ -256,13 +256,33 @@ pub fn lens(
     Ok(Value::Null)
 }
 
+pub fn save_region(app: &AppHandle, subtitle: bool, r: [f64; 4]) -> Result<(), String> {
+    questlens_core::crop(r, 1920, 1080)?;
+    let file = if subtitle {
+        "subtitle-region.json"
+    } else {
+        "region.json"
+    };
+    let p = preset(app, file);
+    std::fs::create_dir_all(p.parent().unwrap())
+        .and_then(|_| std::fs::write(p, json!(r).to_string()))
+        .map_err(|e| e.to_string())
+}
+
 fn run(app: &AppHandle, cmd: Action) -> tauri::Result<()> {
     let state = app.state::<Lens>();
     let detected = detect_game();
     if !detected.is_empty() {
         *state.last_game.lock().unwrap() = detected;
     }
-    let game = state.last_game.lock().unwrap().clone();
+    let prefs = crate::ai::load_prefs(app);
+    let silent_mobile = prefs["silent_mobile"].as_bool().unwrap_or(true);
+    let pref_game = prefs["game"].as_str().unwrap_or("").trim().to_string();
+    let game = if !pref_game.is_empty() {
+        pref_game
+    } else {
+        state.last_game.lock().unwrap().clone()
+    };
 
     let selector = app.get_webview_window("selector");
     let hud = app.get_webview_window("hud");
@@ -285,9 +305,11 @@ fn run(app: &AppHandle, cmd: Action) -> tauri::Result<()> {
     }
     let capture_error = if matches!(cmd, Action::Select | Action::Quick | Action::Translate) {
         if let Some(main) = app.get_webview_window("main") {
-            main.hide()?
+            if main.is_visible().unwrap_or(false) {
+                main.hide()?;
+                thread::sleep(Duration::from_millis(160));
+            }
         }
-        thread::sleep(Duration::from_millis(160));
         if matches!(cmd, Action::Select) {
             match Frame::freeze() {
                 Ok(f) => {
@@ -340,8 +362,19 @@ fn run(app: &AppHandle, cmd: Action) -> tauri::Result<()> {
         };
         let value = match bytes {
             Ok(bytes) => {
+                let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
+                if silent_mobile {
+                    crate::phone::publish_capture(
+                        app,
+                        encoded.clone(),
+                        game.clone(),
+                        manual,
+                        r,
+                        is_translate,
+                    );
+                }
                 json!({
-                    "image": base64::engine::general_purpose::STANDARD.encode(bytes),
+                    "image": encoded,
                     "manual": manual,
                     "region": r,
                     "game": game,
@@ -351,6 +384,11 @@ fn run(app: &AppHandle, cmd: Action) -> tauri::Result<()> {
             Err(e) => json!({"error": e, "game": game}),
         };
         *app.state::<Lens>().preview.lock().unwrap() = value;
+
+        // Silent mobile mode: keep game screen 100% unobstructed; only show PC HUD on Alt + H.
+        if silent_mobile {
+            return Ok(());
+        }
     }
     if let Some(w) = hud {
         w.emit("refresh", ())?;

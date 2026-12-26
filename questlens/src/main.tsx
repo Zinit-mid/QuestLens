@@ -154,7 +154,13 @@ function Hub() {
   );
   const [status, note] = useState("");
   const [game, setGame] = useState(() => localStorage.getItem("ql-game") || "");
+  const [silentMobile, setSilentMobile] = useState(
+    () => localStorage.getItem("ql-silent-mobile") !== "0",
+  );
+  const syncPrefs = (patch: Record<string, unknown>) =>
+    void invoke("ai_prefs", { prefs: patch }).catch(() => {});
   useEffect(() => {
+    syncPrefs({ game: game.trim(), silent_mobile: silentMobile });
     const off = [
       listen<string>("navigate", (e) => select(e.payload)),
       listen<string>("lens-error", (e) => note(e.payload)),
@@ -187,9 +193,10 @@ function Hub() {
               <small>TRỢ LÝ CHƠI GAME　/　DXGI + AI</small>
               <h1>{game.trim() || "Mọi game PC"}</h1>
               <p>
-                Alt + Q chụp vùng nhiệm vụ, Alt + T dịch nhanh phụ đề sang tiếng
-                Việt, Alt + S khoanh vùng tự do. Quét mã QR bên dưới để dùng
-                điện thoại/iPad làm màn hình phụ 2 chiều.
+                Alt + Q chụp vùng nhiệm vụ, Alt + T dịch nhanh phụ đề, Alt + S
+                khoanh vùng tự do. Ảnh được gửi thẳng sang điện thoại/iPad để
+                hỏi đáp và tra cứu mà không hiện khung đè lên game (nhấn Alt + H
+                nếu muốn mở khung trên PC).
               </p>
               <div className="row mt-3">
                 <input
@@ -197,8 +204,10 @@ function Hub() {
                   value={game}
                   maxLength={80}
                   onChange={(e) => {
-                    setGame(e.target.value);
-                    localStorage.setItem("ql-game", e.target.value.trim());
+                    const val = e.target.value;
+                    setGame(val);
+                    localStorage.setItem("ql-game", val.trim());
+                    syncPrefs({ game: val.trim() });
                   }}
                   placeholder="Tên game đang chơi (để trống để tự nhận diện)"
                   style={{ flex: 1, minWidth: 220 }}
@@ -209,12 +218,29 @@ function Hub() {
                     onClick={() => {
                       setGame("");
                       localStorage.removeItem("ql-game");
+                      syncPrefs({ game: "" });
                     }}
                   >
                     Tự nhận diện
                   </button>
                 )}
               </div>
+              <label className="row mt-3" style={{ gap: 8, cursor: "pointer" }}>
+                <input
+                  type="checkbox"
+                  checked={silentMobile}
+                  onChange={(e) => {
+                    const on = e.target.checked;
+                    setSilentMobile(on);
+                    localStorage.setItem("ql-silent-mobile", on ? "1" : "0");
+                    syncPrefs({ silent_mobile: on });
+                  }}
+                />
+                <span>
+                  Gửi thẳng sang điện thoại / iPad (không hiện khung QuestLens
+                  đè lên game sau khi chụp)
+                </span>
+              </label>
             </section>
             <Panel />
             <div className="grid grid-cols-2 gap-3 my-4">
@@ -479,7 +505,7 @@ function Updater() {
   return (
     <div className="updates">
       <div>
-        <small>{"QUESTLENS　v0.5.0"}</small>
+        <small>{"QUESTLENS　v0.5.1"}</small>
         <button disabled={busy} onClick={check}>
           {busy
             ? "Đang xử lý…"

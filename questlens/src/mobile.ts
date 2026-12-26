@@ -6,6 +6,9 @@ type SharedShot = {
   area: string;
   topic: string;
   answer?: string;
+  chat?: { role: string; text: string }[];
+  manual?: boolean;
+  aiError?: string;
   time: number;
   working?: boolean;
   failed?: boolean;
@@ -314,12 +317,43 @@ async function sendRemote(payload: Record<string, unknown>, label: string) {
 }
 
 el("cap").onclick = () => sendRemote({ cmd: "quick" }, "Đang yêu cầu PC chụp màn hình…");
-el("trans").onclick = () => sendRemote({ cmd: "translate" }, "Đang yêu cầu PC dịch nhanh…");
+el("trans").onclick = () => sendRemote({ cmd: "translate" }, "Đang yêu cầu PC chụp và dịch…");
+el("analyze").onclick = () =>
+  sendRemote(
+    {
+      cmd: "analyze",
+      game: current?.game || "",
+      area: el("edit").value.trim(),
+      topic: el("topic").value,
+    },
+    "AI đang phân tích ảnh…",
+  );
+el("transcur").onclick = () =>
+  sendRemote(
+    {
+      cmd: "translate_current",
+      game: current?.game || "",
+    },
+    "AI đang dịch ảnh sang tiếng Việt…",
+  );
+el("pinq").onclick = () => sendRemote({ cmd: "pin" }, "Đang lưu vùng cho Alt + Q…");
+el("pint").onclick = () =>
+  sendRemote({ cmd: "pin_subtitle" }, "Đang lưu vùng phụ đề cho Alt + T…");
+
 function submitAsk() {
   const q = el("ask").value.trim();
   if (!q) return;
   el("ask").value = "";
-  void sendRemote({ cmd: "ask", question: q }, "Đang gửi câu hỏi tới AI trên PC…");
+  void sendRemote(
+    {
+      cmd: "ask",
+      question: q,
+      game: current?.game || "",
+      area: el("edit").value.trim(),
+      topic: el("topic").value,
+    },
+    "Đang gửi câu hỏi tới AI…",
+  );
 }
 el("sendask").onclick = submitAsk;
 el("ask").addEventListener("keydown", (e) => {
@@ -350,15 +384,19 @@ function render(d: SharedShot | null) {
   if (!d) {
     current = null;
     el("shotbox").hidden = true;
+    el("imgactions").hidden = true;
+    el("pinbox").hidden = true;
     version = "empty";
     el("name").textContent = "Chờ ảnh từ PC";
     return;
   }
   current = d;
   version = d.version;
-  el("shotbox").hidden = false;
-  el("shot").src = "data:image/png;base64," + d.image;
-  el("name").textContent = d.area || "Chưa xác định vị trí";
+  el("shotbox").hidden = !d.image;
+  el("imgactions").hidden = !d.image;
+  el("pinbox").hidden = !d.manual;
+  if (d.image) el("shot").src = "data:image/png;base64," + d.image;
+  el("name").textContent = d.area || (d.game?.trim() ? d.game : "Ảnh mới từ PC");
   el("edit").value = d.area;
   el("topic").value = d.topic;
   el("time").textContent =
@@ -367,8 +405,28 @@ function render(d: SharedShot | null) {
     d.topic +
     " · " +
     new Date(d.time).toLocaleTimeString("vi-VN");
-  el("ai").hidden = !d.answer;
-  el("ai").textContent = d.answer || "";
+  const aiBox = el("ai");
+  aiBox.replaceChildren();
+  const turns = d.chat && d.chat.length ? d.chat : d.answer ? [{ role: "assistant", text: d.answer }] : [];
+  for (const m of turns) {
+    const div = document.createElement("div");
+    div.className = "turn " + (m.role === "user" ? "user" : "assistant");
+    div.textContent = (m.role === "user" ? "Bạn: " : "") + m.text;
+    aiBox.append(div);
+  }
+  if (d.working) {
+    const w = document.createElement("div");
+    w.className = "turn";
+    w.textContent = "AI đang suy nghĩ…";
+    aiBox.append(w);
+  }
+  if (d.aiError) {
+    const err = document.createElement("div");
+    err.className = "turn aierr";
+    err.textContent = "Lỗi AI: " + d.aiError;
+    aiBox.append(err);
+  }
+  aiBox.hidden = turns.length === 0 && !d.working && !d.aiError;
   el("remotemsg").textContent = "";
   search(d);
 }
@@ -392,7 +450,7 @@ async function poll() {
     polling = false;
   }
 }
-setInterval(poll, 1500);
+setInterval(poll, 800);
 document.addEventListener("visibilitychange", poll);
 window.addEventListener("pageshow", poll);
 poll();

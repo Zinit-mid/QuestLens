@@ -1,4 +1,4 @@
-// LAN server for QuestLens mobile/iPad companion (read latest share + 2-way remote trigger/follow-up).
+// LAN server for QuestLens mobile/iPad companion (silent push + full 2-way AI Q&A without PC overlay).
 use crate::system::{ps, run};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
@@ -7,11 +7,26 @@ use std::{
     net::{IpAddr, TcpListener, TcpStream, UdpSocket},
     sync::{Arc, LazyLock, Mutex},
     thread,
-    time::Duration,
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::AppHandle;
 
 const PAGE: &str = include_str!("../../dist/mobile.html");
+
+#[derive(Clone, Default)]
+struct ShotState {
+    image: String,
+    game: String,
+    area: String,
+    topic: String,
+    answer: String,
+    chat: Vec<(String, String)>,
+    manual: bool,
+    region: Option<[f64; 4]>,
+    time: u128,
+    working: bool,
+    ai_error: String,
+}
 
 #[derive(Default)]
 struct State {
@@ -19,6 +34,7 @@ struct State {
     token: String,
     key: String,
     latest: Option<Arc<String>>,
+    shot: Option<ShotState>,
     version: u64,
     listener: Option<Arc<TcpListener>>,
     app: Option<AppHandle>,
@@ -29,6 +45,197 @@ static STATE: LazyLock<Mutex<State>> = LazyLock::new(Default::default);
 pub fn attach(app: AppHandle) {
     if let Ok(mut g) = STATE.lock() {
         g.app = Some(app);
+    }
+}
+
+fn now_ms() -> u128 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis()
+}
+
+fn clean_answer(raw: &str) -> String {
+    let cleaned = raw
+        .lines()
+        .filter(|line| {
+            let trimmed = line.trim();
+            !trimmed.to_ascii_uppercase().starts_with("TARGET:")
+                && !trimmed.to_ascii_uppercase().starts_with("KIND:")
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+        .trim()
+        .to_string();
+    if cleaned.is_empty() {
+        raw.trim().to_string()
+    } else {
+        cleaned
+    }
+}
+
+fn extract_tag(raw: &str, prefix: &str) -> Option<String> {
+    for line in raw.lines() {
+        let stripped = line.replace(['*', '`', '#'], "");
+        let trimmed = stripped.trim();
+        if trimmed.len() > prefix.len()
+            && trimmed[..prefix.len()].eq_ignore_ascii_case(prefix)
+        {
+            let val = trimmed[prefix.len()..].trim();
+            if !val.is_empty() {
+                return Some(val.to_string());
+            }
+        }
+    }
+    None
+}
+
+fn sync_latest(g: &mut State) {
+    let Some(shot) = g.shot.as_ref() else {
+        g.latest = None;
+        return;
+    };
+    g.version += 1;
+    let chat_json: Vec<Value> = shot
+        .chat
+        .iter()
+        .map(|(role, text)| json!({"role": role, "text": text}))
+        .collect();
+    let payload = json!({
+        "version": g.version.to_string(),
+        "image": shot.image,
+        "game": shot.game,
+        "area": shot.area,
+        "topic": if shot.topic.is_empty() { "Tự nhận diện" } else { &shot.topic },
+        "answer": shot.answer,
+        "chat": chat_json,
+        "manual": shot.manual,
+        "time": shot.time,
+        "working": shot.working,
+        "aiError": shot.ai_error,
+        "missing": g.key.is_empty(),
+    });
+    g.latest = Some(Arc::new(payload.to_string()));
+}
+
+fn spawn_mobile_ai(
+    app: AppHandle,
+    expected_time: u128,
+    image: String,
+    game: String,
+    area: String,
+    topic: String,
+    question: String,
+    user_label: Option<String>,
+    history: Vec<(String, String)>,
+) {
+    tauri::async_runtime::spawn(async move {
+        let res = crate::ai::ask_from_mobile(
+            app,
+            image,
+            game,
+            area,
+            topic,
+            question,
+            history,
+        )
+        .await;
+        if let Ok(mut g) = STATE.lock() {
+            let Some(shot) = g.shot.as_mut() else { return };
+            if shot.time != expected_time {
+                return;
+            }
+            shot.working = false;
+            match res {
+                Ok(raw) => {
+                    let cleaned = clean_answer(&raw);
+                    if let Some(target) = extract_tag(&raw, "TARGET:") {
+                        let lower = target.to_ascii_lowercase();
+                        if !lower.contains("http")
+                            && !lower.contains("unknown")
+                            && !lower.contains("none")
+                            && !lower.contains("không rõ")
+                            && !lower.contains("chưa rõ")
+                            && shot.area.is_empty()
+                        {
+                            shot.area = target;
+                        }
+                    }
+                    if let Some(kind) = extract_tag(&raw, "KIND:") {
+                        if matches!(
+                            kind.as_str(),
+                            "Rương"
+                                | "Hang động"
+                                | "Nhiệm vụ"
+                                | "Câu đố"
+                                | "Đường đi"
+                                | "Vật phẩm"
+                                | "Boss"
+                        ) && (shot.topic.is_empty() || shot.topic == "Tự nhận diện")
+                        {
+                            shot.topic = kind;
+                        }
+                    }
+                    if let Some(u) = user_label {
+                        if shot.chat.last().map(|(r, t)| (r.as_str(), t.as_str()))
+                            != Some(("user", u.as_str()))
+                        {
+                            shot.chat.push(("user".into(), u));
+                        }
+                    }
+                    shot.chat.push(("assistant".into(), cleaned.clone()));
+                    shot.answer = cleaned;
+                    shot.ai_error.clear();
+                }
+                Err(e) => {
+                    shot.ai_error = e;
+                }
+            }
+            sync_latest(&mut g);
+        }
+    });
+}
+
+pub fn publish_capture(
+    app: &AppHandle,
+    image_b64: String,
+    game: String,
+    manual: bool,
+    region: [f64; 4],
+    auto_translate: bool,
+) {
+    let time = now_ms();
+    let mut should_translate = false;
+    if let Ok(mut g) = STATE.lock() {
+        let _ = start(&mut g, "");
+        g.shot = Some(ShotState {
+            image: image_b64.clone(),
+            game: game.clone(),
+            area: String::new(),
+            topic: "Tự nhận diện".into(),
+            answer: String::new(),
+            chat: vec![],
+            manual,
+            region: Some(region),
+            time,
+            working: auto_translate,
+            ai_error: String::new(),
+        });
+        sync_latest(&mut g);
+        should_translate = auto_translate;
+    }
+    if should_translate {
+        spawn_mobile_ai(
+            app.clone(),
+            time,
+            image_b64,
+            game,
+            String::new(),
+            "Tự nhận diện".into(),
+            "Dịch toàn bộ chữ, hội thoại hoặc mô tả nhiệm vụ trong ảnh sang tiếng Việt tự nhiên, ngắn gọn. Giữ nguyên tên riêng địa danh hoặc nhân vật.".into(),
+            Some("Dịch sang tiếng Việt".into()),
+            vec![],
+        );
     }
 }
 
@@ -130,12 +337,7 @@ fn handle(mut s: TcpStream) {
         match cmd {
             "quick" | "translate" => match crate::lens::trigger(&app, cmd) {
                 Ok(()) => {
-                    return reply(
-                        &mut s,
-                        "200 OK",
-                        "application/json",
-                        r#"{"ok":true}"#,
-                    );
+                    return reply(&mut s, "200 OK", "application/json", r#"{"ok":true}"#);
                 }
                 Err(e) => {
                     return reply(
@@ -146,9 +348,39 @@ fn handle(mut s: TcpStream) {
                     );
                 }
             },
-            "ask" => {
-                let q = payload["question"].as_str().unwrap_or("").trim();
-                if q.is_empty() || q.len() > 500 {
+            "pin" | "pin_subtitle" => {
+                let region = {
+                    let g = STATE.lock().unwrap();
+                    g.shot.as_ref().and_then(|sh| sh.region)
+                };
+                let Some(r) = region else {
+                    return reply(
+                        &mut s,
+                        "409 Conflict",
+                        "application/json",
+                        r#"{"error":"Chưa có vùng chụp để ghim."}"#,
+                    );
+                };
+                match crate::lens::save_region(&app, cmd == "pin_subtitle", r) {
+                    Ok(()) => {
+                        return reply(&mut s, "200 OK", "application/json", r#"{"ok":true}"#);
+                    }
+                    Err(e) => {
+                        return reply(
+                            &mut s,
+                            "400 Bad Request",
+                            "application/json",
+                            &json!({"error": e}).to_string(),
+                        );
+                    }
+                }
+            }
+            "translate_current" | "analyze" | "ask" => {
+                let req_game = payload["game"].as_str().unwrap_or("").trim().to_string();
+                let req_area = payload["area"].as_str().unwrap_or("").trim().to_string();
+                let req_topic = payload["topic"].as_str().unwrap_or("").trim().to_string();
+                let req_q = payload["question"].as_str().unwrap_or("").trim().to_string();
+                if cmd == "ask" && (req_q.is_empty() || req_q.len() > 500) {
                     return reply(
                         &mut s,
                         "400 Bad Request",
@@ -156,21 +388,57 @@ fn handle(mut s: TcpStream) {
                         r#"{"error":"Câu hỏi không hợp lệ"}"#,
                     );
                 }
-                if let Some(hud) = app.get_webview_window("hud") {
-                    let _ = hud.emit("mobile-ask", q);
-                    return reply(
-                        &mut s,
-                        "200 OK",
-                        "application/json",
-                        r#"{"ok":true}"#,
+                let job = {
+                    let mut g = STATE.lock().unwrap();
+                    let Some(shot) = g.shot.as_mut() else {
+                        return reply(
+                            &mut s,
+                            "409 Conflict",
+                            "application/json",
+                            r#"{"error":"Chưa có ảnh nào. Hãy chụp màn hình game trước."}"#,
+                        );
+                    };
+                    if !req_game.is_empty() {
+                        shot.game = req_game.clone();
+                    }
+                    if !req_area.is_empty() {
+                        shot.area = req_area.clone();
+                    }
+                    if !req_topic.is_empty() {
+                        shot.topic = req_topic.clone();
+                    }
+                    let (question, label) = match cmd {
+                        "translate_current" => (
+                            "Dịch toàn bộ chữ, hội thoại hoặc mô tả nhiệm vụ trong ảnh sang tiếng Việt tự nhiên, ngắn gọn. Giữ nguyên tên riêng địa danh hoặc nhân vật.".to_string(),
+                            Some("Dịch sang tiếng Việt".to_string()),
+                        ),
+                        "analyze" => (
+                            "Phân tích ảnh và hướng dẫn chi tiết mục tiêu trong ảnh.".to_string(),
+                            Some("Phân tích ảnh".to_string()),
+                        ),
+                        _ => (req_q.clone(), Some(req_q.clone())),
+                    };
+                    let history = shot.chat.clone();
+                    if let Some(ref u) = label {
+                        shot.chat.push(("user".into(), u.clone()));
+                    }
+                    shot.working = true;
+                    shot.ai_error.clear();
+                    let data = (
+                        shot.time,
+                        shot.image.clone(),
+                        shot.game.clone(),
+                        shot.area.clone(),
+                        shot.topic.clone(),
+                        question,
+                        label,
+                        history,
                     );
-                }
-                return reply(
-                    &mut s,
-                    "409 Conflict",
-                    "application/json",
-                    r#"{"error":"Hãy chụp ảnh trên PC trước rồi hỏi tiếp."}"#,
-                );
+                    sync_latest(&mut g);
+                    data
+                };
+                spawn_mobile_ai(app, job.0, job.1, job.2, job.3, job.4, job.5, job.6, job.7);
+                return reply(&mut s, "200 OK", "application/json", r#"{"ok":true}"#);
             }
             _ => {
                 return reply(
@@ -281,6 +549,7 @@ pub fn command(encoded: &str) -> Result<String, String> {
             g.token.clear();
             g.url.clear();
             g.latest = None;
+            g.shot = None;
         }
         "publish" => {
             start(&mut g, t)?;
@@ -290,6 +559,19 @@ pub fn command(encoded: &str) -> Result<String, String> {
             }
             g.version += 1;
             data["version"] = json!(g.version.to_string());
+            g.shot = Some(ShotState {
+                image: data["image"].as_str().unwrap_or("").to_string(),
+                game: data["game"].as_str().unwrap_or("").to_string(),
+                area: data["area"].as_str().unwrap_or("").to_string(),
+                topic: data["topic"].as_str().unwrap_or("Tự nhận diện").to_string(),
+                answer: data["answer"].as_str().unwrap_or("").to_string(),
+                chat: vec![],
+                manual: false,
+                region: None,
+                time: data["time"].as_u64().map(u128::from).unwrap_or_else(now_ms),
+                working: data["working"].as_bool().unwrap_or(false),
+                ai_error: String::new(),
+            });
             g.latest = Some(Arc::new(data.to_string()));
         }
         "api" => g.key = d["api"].as_str().unwrap_or("").trim().to_owned(),
