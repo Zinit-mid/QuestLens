@@ -41,15 +41,15 @@ type Hid = {
 function Hide() {
   const [s, set] = useState<Hid>(),
     [msg, note] = useState(""),
-    [busy, wait] = useState(false);
-  async function change(cmd: string, key = "", on = false) {
-    if (
-      cmd !== "read" &&
-      !confirm(
-        "Áp dụng thay đổi HidHide cho Windows? Thao tác này có thể ảnh hưởng đến tay cầm trong ứng dụng khác.",
-      )
-    )
-      return;
+    [busy, wait] = useState(false),
+    [pending, setPending] = useState<{
+      cmd: string;
+      key: string;
+      on: boolean;
+      label: string;
+    } | null>(null);
+  async function exec(cmd: string, key = "", on = false) {
+    setPending(null);
     wait(true);
     try {
       const v = await invoke<Hid>("hid", { cmd, key, on });
@@ -61,26 +61,75 @@ function Hide() {
       wait(false);
     }
   }
+  function change(cmd: string, key = "", on = false, label = "thay đổi HidHide") {
+    if (cmd === "read") {
+      void exec("read");
+      return;
+    }
+    setPending({ cmd, key, on, label });
+  }
   useEffect(() => {
-    void change("read");
+    void exec("read");
   }, []);
   return (
     <fieldset disabled={busy}>
       <h2>HidHide</h2>
       <p>{msg}</p>
+      {pending && (
+        <div
+          role="alert"
+          style={{
+            background: "#1b2c3b",
+            border: "1px solid #598c96",
+            borderRadius: 10,
+            padding: 12,
+            marginBottom: 12,
+          }}
+        >
+          <p style={{ margin: "0 0 8px" }}>
+            Áp dụng {pending.label} cho Windows? Thao tác này có thể ảnh hưởng
+            đến tay cầm trong ứng dụng khác.
+          </p>
+          <div className="row" style={{ gap: 8 }}>
+            <button
+              type="button"
+              className="primary"
+              onClick={() => void exec(pending.cmd, pending.key, pending.on)}
+            >
+              Xác nhận áp dụng
+            </button>
+            <button type="button" onClick={() => setPending(null)}>
+              Hủy
+            </button>
+          </div>
+        </div>
+      )}
       <button onClick={() => change("read")}>Kiểm tra lại</button>
       {!s ? (
-        <button onClick={() => change("install")}>Cài trình điều khiển</button>
+        <button onClick={() => change("install", "", false, "cài trình điều khiển HidHide")}>
+          Cài trình điều khiển
+        </button>
       ) : (
         <>
-          <button onClick={() => change("allow")}>Cho phép QuestLens</button>
-          <button onClick={() => change("add")}>Thêm ứng dụng</button>
+          <button onClick={() => change("allow", "", false, "cho phép QuestLens")}>
+            Cho phép QuestLens
+          </button>
+          <button onClick={() => change("add", "", false, "thêm ứng dụng vào HidHide")}>
+            Thêm ứng dụng
+          </button>
           <p>
             <label>
               <input
                 type="checkbox"
                 checked={s.active}
-                onChange={() => change("active", "", !s.active)}
+                onChange={() =>
+                  change(
+                    "active",
+                    "",
+                    !s.active,
+                    !s.active ? "bật ẩn thiết bị" : "tắt ẩn thiết bị",
+                  )
+                }
               />{" "}
               Bật ẩn thiết bị
             </label>
@@ -89,7 +138,14 @@ function Hide() {
               <input
                 type="checkbox"
                 checked={s.inverse}
-                onChange={() => change("inverse", "", !s.inverse)}
+                onChange={() =>
+                  change(
+                    "inverse",
+                    "",
+                    !s.inverse,
+                    "đảo danh sách ứng dụng HidHide",
+                  )
+                }
               />{" "}
               Đảo danh sách ứng dụng
             </label>
@@ -99,7 +155,14 @@ function Hide() {
               <input
                 type="checkbox"
                 checked={s.hidden.includes(id)}
-                onChange={() => change("device", id, !s.hidden.includes(id))}
+                onChange={() =>
+                  change(
+                    "device",
+                    id,
+                    !s.hidden.includes(id),
+                    `${!s.hidden.includes(id) ? "ẩn" : "bỏ ẩn"} ${name}`,
+                  )
+                }
               />{" "}
               Ẩn {name}
             </label>
@@ -107,12 +170,18 @@ function Hide() {
           {s.hidden
             .filter((id) => !s.found.some(([k]) => k === id))
             .map((id) => (
-              <button key={id} onClick={() => change("device", id, false)}>
+              <button
+                key={id}
+                onClick={() => change("device", id, false, `bỏ ẩn ${id}`)}
+              >
                 Bỏ ẩn · {id}
               </button>
             ))}
           {s.apps.map((path) => (
-            <button key={path} onClick={() => change("remove", path)}>
+            <button
+              key={path}
+              onClick={() => change("remove", path, false, `gỡ ${path}`)}
+            >
               ×　{path}
             </button>
           ))}

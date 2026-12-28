@@ -76,7 +76,7 @@ fn once_per_press() {
     assert!(!edge(d, 0, &mut held));
 }
 
-pub fn valid(m: [u16; 3]) -> bool {
+pub fn valid<const N: usize>(m: [u16; N]) -> bool {
     m.iter().enumerate().all(|(i, &a)| {
         a == 0
             || (a < 32768
@@ -91,7 +91,8 @@ mod tests {
     #[test]
     fn combos() {
         assert!(super::valid([112, 0, 176]));
+        assert!(super::valid([112, 0, 176, 272]));
         assert!(!super::valid([112, 48, 0]));
-        assert!(!super::valid([1, 2, 3]));
+        assert!(!super::valid([1, 2, 3, 0]));
     }
 }

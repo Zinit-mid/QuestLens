@@ -42,7 +42,9 @@ function Settings() {
   useEffect(() => {
     invoke<{ buttons: number[]; issues: string[] }>("lens", { cmd: "settings" })
       .then((v) => {
-        set(v.buttons);
+        const b = [...v.buttons];
+        while (b.length < 4) b.push(0);
+        set(b.slice(0, 4));
         warn(v.issues);
       })
       .catch((e) => note(String(e)));
@@ -505,7 +507,7 @@ function Updater() {
   return (
     <div className="updates">
       <div>
-        <small>{"QUESTLENS　v0.5.1"}</small>
+        <small>{"QUESTLENS　v0.5.2"}</small>
         <button disabled={busy} onClick={check}>
           {busy
             ? "Đang xử lý…"

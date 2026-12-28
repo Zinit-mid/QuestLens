@@ -1,28 +1,27 @@
-# QuestLens 0.3.2 • Hỏi về ảnh vừa chụp
+# QuestLens • Hướng dẫn sử dụng
 
-Bản 0.3.2 nhận cập nhật từ https://github.com/Zinit-mid/QuestLens. Tiếp tục mở QuestLens.exe như trước.
+Ứng dụng nhận cập nhật tự động từ [GitHub Releases](https://github.com/Zinit-mid/QuestLens/releases/latest).
 
-Sau khi chụp, chọn **Hướng dẫn**. Gõ câu hỏi, chẳng hạn “Tôi đứng dưới vách đá, lối vào rương nằm phía nào?” rồi bấm **Phân tích và trả lời**. Ô tên địa điểm hoặc nhiệm vụ chỉ dùng để điền tên riêng nếu biết. Nếu chưa biết tên, để trống để AI đọc ảnh.
+## Chụp màn hình & gửi thẳng điện thoại / iPad
 
-Khi web đang bật, điện thoại nhận ảnh và hướng dẫn. Ứng dụng ưu tiên mục tiêu bạn chọn, sau đó mới dùng loại mục tiêu do AI nhận diện. Nếu chỉ thấy tên vùng rộng như Everfrost, hãy giữ ảnh hiện tại và chụp thêm bản đồ lớn. Ảnh giữ lại chỉ được chuyển sang lần chụp kế tiếp.
+Mặc định QuestLens bật **chế độ gửi thẳng sang điện thoại / iPad** để không hiện khung đè lên game sau khi chụp:
 
-Kết quả YouTube trực tuyến có dữ liệu được dùng lại trong 5 phút cho cùng truy vấn trong cửa sổ xem ảnh. Nếu tìm trực tuyến lỗi, ứng dụng vẫn gửi hướng dẫn đã có. Dừng chia sẻ để thu hồi đường dẫn khi dùng xong.
+- **Alt + Q**: Chụp nhanh vùng nhiệm vụ (mặc định góc dưới trái).
+- **Alt + T**: Chụp nhanh vùng phụ đề (mặc định giữa dưới) và dịch thẳng sang tiếng Việt.
+- **Alt + S**: Khoanh vùng tự do trên màn hình game (có thể lưu vùng mới cho `Alt + Q` hoặc `Alt + T`).
+- **Alt + H**: Ẩn hoặc hiện khung Overlay trên PC bất cứ lúc nào.
 
-## Tìm nhanh bằng ảnh
+Cả 4 lệnh trên đều có thể gán tổ hợp nút trên tay cầm tại **Cài đặt → Phím tắt và tay cầm**.
 
-Chụp bằng **Alt + Q** hoặc **Alt + S** rồi chọn **Tìm bằng ảnh**. Nút này gửi ảnh gốc qua luồng AI đã cấu hình mà không cần đọc chữ trước. Chọn nhà cung cấp ở **Cài đặt → Trợ lý AI**. Với mô hình mặc định được đánh dấu miễn phí hoặc chạy cục bộ, thao tác tìm có thể gửi ngay. Dịch vụ trả phí cần xác nhận. Hãy kiểm tra vùng chụp trước khi bấm.
+## Kết nối điện thoại / iPad
 
-Khi trang web đang bật, kết quả AI và ảnh tự chuyển tới trang điện thoại. Nếu chưa bật, bấm **Chia sẻ** sau khi phân tích. Có thể dùng **Hướng dẫn** để chọn mục tiêu hoặc giữ thêm ảnh bản đồ. Tìm video dựa trên địa danh, chủ đề và thông tin mô tả, chưa xác nhận nội dung từng khung hình.
-
-- **Đọc chữ** thử tối đa ba cách xử lý ảnh trên máy và ưu tiên kết quả có từ rõ ràng. Chữ quá nhỏ hoặc thiếu gói ngôn ngữ Windows vẫn có thể sai.
-- **Hướng dẫn → Google Lens** sao chép ảnh vào bộ nhớ tạm và mở trang Google Lens. Nhấn Ctrl + V để gửi ảnh cho Google. Kết quả Lens nằm trong trình duyệt.
-
-## Kết nối điện thoại
-
-1. Chạy QuestLens.exe trong thư mục có quyền ghi. Ứng dụng tự tạo tệp QuestLens-Desktop-0.3.2.exe bên cạnh. Luôn mở QuestLens.exe để web và cập nhật hoạt động.
-2. Chọn **Bật trang web → Sao chép link**. Mở liên kết trên Chrome hoặc Safari cùng mạng riêng với PC và lưu dấu trang. Nếu Windows hỏi về tường lửa, chỉ cho phép mạng riêng.
-3. Chụp bằng Alt + Q hoặc Alt + S, bấm **Chia sẻ**. Giữ trang mở để tự nhận ảnh và tìm hướng dẫn. Nếu chuyển ứng dụng, trở lại trang để xem kết quả mới nhất.
-4. **Dừng chia sẻ** hủy liên kết. Nội dung đã tải có thể vẫn còn trên điện thoại. Khi thoát hẳn QuestLens, web ngừng hoạt động. Bật lại trang khi mở ứng dụng. Nếu địa chỉ PC thay đổi, sao chép lại liên kết. HTTP nội bộ không mã hóa. Ai có liên kết trong mạng đều có thể xem ảnh đã chia sẻ.
+1. Mở QuestLens trên PC: trang web nội bộ tự động khởi động và hiển thị **mã QR** ngay ở màn hình chính.
+2. Quét mã QR hoặc mở đường dẫn trên Chrome/Safari cùng mạng Wi-Fi với PC. Nếu dùng Wi-Fi công cộng, bật tùy chọn **Khóa bằng mã riêng** để chỉ thiết bị có mã mới truy cập được.
+3. Trên điện thoại/iPad, bạn có thể:
+   - Xem **lịch sử 10 ảnh gần nhất** mà không bị mất câu trả lời cũ khi chụp ảnh mới.
+   - Bấm **Chụp PC**, **Chụp & Dịch**, **Phân tích ảnh (AI)**, **Dịch ảnh này** hoặc gõ câu hỏi nối tiếp trực tiếp trên điện thoại ngay cả khi đã thu QuestLens vào khay.
+   - Mở nhanh tìm kiếm YouTube, Google hoặc Wiki theo đúng tên game đang chơi mà không cần khóa API.
+4. **Dừng chia sẻ** hoặc **Thoát QuestLens** ở khay hệ thống sẽ tắt ngay máy chủ nội bộ.
 
 ## Tìm video
 

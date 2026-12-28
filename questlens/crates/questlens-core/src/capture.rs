@@ -44,6 +44,33 @@ fn encode(rgb: &[u8], w: u32, h: u32) -> Result<Vec<u8>, String> {
         .map_err(|e| e.to_string())?;
     Ok(data)
 }
+
+/// Downscale oversized PNG screenshots (e.g. 2K/4K) to `max_dim` on the longest side
+/// so mobile/background AI uploads stay fast and within provider payload limits.
+pub fn downscale_png(png_bytes: &[u8], max_dim: u32) -> Result<Vec<u8>, String> {
+    let img = image::load_from_memory_with_format(png_bytes, image::ImageFormat::Png)
+        .map_err(|e| e.to_string())?;
+    if img.width() <= max_dim && img.height() <= max_dim {
+        return Ok(png_bytes.to_vec());
+    }
+    let resized = img
+        .resize(max_dim, max_dim, image::imageops::FilterType::Triangle)
+        .to_rgb8();
+    let mut out = Vec::new();
+    PngEncoder::new(&mut out)
+        .write_image(
+            resized.as_raw(),
+            resized.width(),
+            resized.height(),
+            ExtendedColorType::Rgb8,
+        )
+        .map_err(|e| e.to_string())?;
+    Ok(if out.len() < png_bytes.len() {
+        out
+    } else {
+        png_bytes.to_vec()
+    })
+}
 // The primary monitor starts at desktop coordinate (0,0). No persistent GPU objects.
 unsafe fn read(region: [f64; 4]) -> Result<(Vec<u8>, u32, u32), Box<dyn std::error::Error>> {
     let factory: IDXGIFactory1 = CreateDXGIFactory1()?;

@@ -71,7 +71,7 @@ pub fn detect_game() -> String {
 
 pub struct Lens {
     tx: std::sync::mpsc::SyncSender<Action>,
-    masks: Arc<[AtomicU16; 3]>,
+    masks: Arc<[AtomicU16; 4]>,
     issues: Arc<Mutex<Vec<String>>>,
     preview: Mutex<Value>,
     frame: Mutex<Option<Frame>>,
@@ -100,6 +100,17 @@ fn config(app: &AppHandle) -> std::path::PathBuf {
     app.path().app_config_dir().unwrap().join("buttons.json")
 }
 
+fn parse_masks(bytes: &[u8]) -> Option<[u16; 4]> {
+    if let Ok(m4) = serde_json::from_slice::<[u16; 4]>(bytes) {
+        return valid(m4).then_some(m4);
+    }
+    if let Ok([a, b, c]) = serde_json::from_slice::<[u16; 3]>(bytes) {
+        let m4 = [a, b, c, 0];
+        return valid(m4).then_some(m4);
+    }
+    None
+}
+
 pub fn trigger(app: &AppHandle, kind: &str) -> Result<(), String> {
     let a = match kind {
         "quick" => Action::Quick,
@@ -118,9 +129,8 @@ pub fn setup(app: &AppHandle) {
     let (tx, rx) = sync_channel(2);
     let saved = std::fs::read(config(app))
         .ok()
-        .and_then(|v| serde_json::from_slice(&v).ok())
-        .filter(|m| valid(*m))
-        .unwrap_or([112, 0, 176]);
+        .and_then(|v| parse_masks(&v))
+        .unwrap_or([112, 0, 176, 0]);
     let masks = Arc::new(saved.map(AtomicU16::new));
     let issues = Arc::new(Mutex::new(Vec::new()));
     app.manage(Lens {
@@ -131,10 +141,10 @@ pub fn setup(app: &AppHandle) {
         preview: Mutex::new(Value::Null),
         last_game: Mutex::new(String::new()),
     });
-    let mut held = [false; 3];
+    let mut held = [false; 4];
     let pad_tx = tx.clone();
     app.manage(tay_cam_viet::Controller::start(move |down| {
-        for i in 0..3 {
+        for i in 0..4 {
             if questlens_core::edge(down, masks[i].load(Ordering::Relaxed), &mut held[i]) {
                 let _ = pad_tx.try_send(action(i));
             }
@@ -178,22 +188,22 @@ pub fn lens(
     state: tauri::State<'_, Lens>,
     cmd: String,
     region: Option<[f64; 4]>,
-    buttons: Option<[u16; 3]>,
+    buttons: Option<Vec<u16>>,
 ) -> Result<Value, String> {
     match cmd.as_str() {
-        "preview" => return Ok(state.preview.lock().unwrap().clone()),
+        "preview" => return Ok(state.preview.lock().unwrap_or_else(|e| e.into_inner()).clone()),
         "active_game" => {
             let detected = detect_game();
             let value = if !detected.is_empty() {
-                *state.last_game.lock().unwrap() = detected.clone();
+                *state.last_game.lock().unwrap_or_else(|e| e.into_inner()) = detected.clone();
                 detected
             } else {
-                state.last_game.lock().unwrap().clone()
+                state.last_game.lock().unwrap_or_else(|e| e.into_inner()).clone()
             };
             return Ok(json!(value));
         }
         "background" => {
-            let guard = state.frame.lock().unwrap();
+            let guard = state.frame.lock().unwrap_or_else(|e| e.into_inner());
             let png = guard.as_ref().ok_or("Không có ảnh")?.background()?;
             return Ok(json!({"image":base64::engine::general_purpose::STANDARD.encode(png)}));
         }
@@ -225,13 +235,22 @@ pub fn lens(
         }
         "settings" => {
             return Ok(
-                json!({"buttons":state.masks.each_ref().map(|m|m.load(Ordering::Relaxed)),"issues":*state.issues.lock().unwrap()}),
+                json!({"buttons":state.masks.each_ref().map(|m|m.load(Ordering::Relaxed)),"issues":*state.issues.lock().unwrap_or_else(|e| e.into_inner())}),
             )
         }
         "save" => {
-            let b = buttons.filter(|m| valid(*m)).ok_or(
-                "Mỗi lệnh cần ít nhất hai nút. Không dùng tổ hợp trùng hoặc bao gồm tổ hợp khác.",
-            )?;
+            let raw = buttons.ok_or("Thiếu tổ hợp nút")?;
+            let b: [u16; 4] = match raw.as_slice() {
+                [a, b, c] => [*a, *b, *c, 0],
+                [a, b, c, d] => [*a, *b, *c, *d],
+                _ => return Err("Số lượng tổ hợp nút không hợp lệ".into()),
+            };
+            if !valid(b) {
+                return Err(
+                    "Mỗi lệnh cần ít nhất hai nút. Không dùng tổ hợp trùng hoặc bao gồm tổ hợp khác."
+                        .into(),
+                );
+            }
             let p = config(&app);
             std::fs::create_dir_all(p.parent().unwrap())
                 .and_then(|_| std::fs::write(p, json!(b).to_string()))

@@ -13,12 +13,20 @@ type Video = {
 type WebResult = {
   url?: string;
   api?: boolean;
+  protected?: boolean;
   failed?: boolean;
   missing?: boolean;
   items?: Video[];
   error?: string;
 };
-type WebCommand = "api" | "start" | "stop" | "status" | "publish" | "lookup";
+type WebCommand =
+  | "api"
+  | "start"
+  | "stop"
+  | "status"
+  | "publish"
+  | "lookup"
+  | "protect";
 type Turn = { role: "user" | "assistant"; text: string };
 let heldImage = "";
 
@@ -165,6 +173,31 @@ export function Panel({ compact = false }) {
                 localStorage.setItem("ql-url", crypto.randomUUID());
               })}
             </div>
+            {!compact && (
+              <label
+                style={{
+                  display: "flex",
+                  gap: 6,
+                  alignItems: "center",
+                  marginTop: 8,
+                  fontSize: 13,
+                  cursor: "pointer",
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={!!state.protected}
+                  onChange={async (e) => {
+                    await run("protect", {
+                      enabled: e.target.checked,
+                      token: token(),
+                    });
+                    localStorage.setItem("ql-url", crypto.randomUUID());
+                  }}
+                />
+                <span>Khóa bằng mã riêng (dùng cho Wi-Fi công cộng)</span>
+              </label>
+            )}
           </div>
         </div>
       ) : (

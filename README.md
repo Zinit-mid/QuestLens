@@ -1,23 +1,41 @@
 # QuestLens
 
-Trợ lý chơi game trên Windows x64. [Hướng dẫn sử dụng](questlens/HUONG-DAN.md).
+Trợ lý chơi game trên Windows x64: chụp màn hình DXGI, dịch nhanh phụ đề, hỏi đáp AI trên điện thoại/iPad không đè lên game, quản lý tay cầm (Tay Cầm Việt + HidHide) và sửa lỗi kết nối Steam.
 
-## QuestLens 0.4.1 • Steam
+Xem [Hướng dẫn sử dụng chi tiết](questlens/HUONG-DAN.md) hoặc tải bản mới nhất tại [GitHub Releases](https://github.com/Zinit-mid/QuestLens/releases/latest).
 
-Mở **Steam** ở thanh bên hoặc bấm phải biểu tượng QuestLens trong khay. Không cần cài SteamConnec riêng. Nếu bản cũ tự chạy, bỏ chọn Mở cùng Windows trong SteamConnec rồi thoát từ khay. Mỗi lần mở mục Steam, ứng dụng kiểm tra DNS (kèm IP phân giải thực tế và file hosts), TCP 443, HTTPS, CDN, Community và trang đăng nhập. Các phép đo gửi truy vấn tới các DNS công cộng và lưu tối đa 100 lần trong SQLite cục bộ. Tùy chọn kiểm tra khi mở Steam vẫn hoạt động dưới khay (chỉ để đo, không tự sửa DNS).
+## Tính năng chính (v0.5.2)
 
-Nếu DNS thay thế truy cập được Store (có thể bấm vào dòng DNS đạt HTTP 200 để chọn), bấm **Sửa và mở Store trong Steam** rồi xác nhận trực tiếp trên giao diện và UAC. Ứng dụng ưu tiên áp dụng quy tắc Windows (NRPT) cho `.steampowered.com` và `.steamcommunity.com`; nếu DNS nhà mạng (IPv4/IPv6) vẫn ghi đè, ứng dụng tự dự phòng sang đặt DNS IPv4/IPv6 cho card mạng đang dùng (có sao lưu cấu hình gốc) và tự làm mới `steamwebhelper.exe` để Steam mở Store ngay. Chọn **Khôi phục DNS** để gỡ quy tắc và trả card mạng về cấu hình DNS ban đầu bất cứ lúc nào. Lỗi -101 có thể vẫn xảy ra nếu nhà mạng chặn ở lớp DPI/SNI. Không tắt xác thực TLS. Dùng chung cập nhật QuestLens.
+### 1. Trợ lý chơi game & màn hình phụ điện thoại / iPad
+- **Đa game tự động**: Tự nhận diện tên cửa sổ game đang mở (hoặc nhập thủ công tên game ở trang chủ).
+- **Phím tắt toàn cục & tay cầm**:
+  - `Alt + Q`: Chụp nhanh vùng nhiệm vụ.
+  - `Alt + T`: Chụp nhanh vùng phụ đề và dịch thẳng sang tiếng Việt.
+  - `Alt + S`: Khoanh vùng tự do trên màn hình game (có thể ghim lại cho `Alt + Q` hoặc `Alt + T`).
+  - `Alt + H`: Ẩn/hiện khung Overlay trên PC khi cần.
+  - Cả 4 lệnh trên đều hỗ trợ gán tổ hợp nút trên tay cầm trong **Cài đặt → Phím tắt và tay cầm**.
+- **Chế độ im lặng gửi thẳng điện thoại / iPad (mặc định bật)**:
+  - Sau khi chụp (`Alt + Q` / `Alt + S` / `Alt + T`), ảnh được đẩy thẳng sang điện thoại/iPad qua mạng LAN mà không bật khung QuestLens đè lên game.
+  - Quét mã QR tích hợp (không cần Internet) để mở trang đồng hành. Hỗ trợ **lịch sử 10 ảnh gần nhất**, phân tích ảnh, dịch tiếng Việt, chat hỏi tiếp AI, ghim vùng và mở nhanh YouTube / Google / Wiki (không cần API key).
+  - Tùy chọn **Khóa bằng mã riêng** khi dùng trên Wi-Fi công cộng.
+  - Gọi AI trực tiếp từ Rust (`reqwest`), tự động thu nhỏ ảnh 2K/4K trước khi gửi, và lưu khóa API bằng Win32 DPAPI trực tiếp không qua PowerShell.
 
-## Phát triển bản khôi phục 0.3.1
+### 2. Steam • Kiểm tra & sửa DNS nhanh
+- Kiểm tra song song DNS, IP phân giải thực tế, file `hosts`, TCP 443, HTTPS, CDN, Community và trang đăng nhập.
+- **Sửa và mở Store trong Steam**: Ưu tiên áp dụng quy tắc NRPT cho `.steampowered.com` và `.steamcommunity.com`, tự dự phòng sang đặt DNS IPv4/IPv6 cho card mạng (có sao lưu để **Khôi phục DNS** bất cứ lúc nào) và làm mới `steamwebhelper.exe` để vào Store trong vài giây.
 
-[Backend Rust](questlens/src-tauri/src) và [hướng dẫn build](questlens/README.md) dựa trên mã 0.2.0 từ [TayCamViet](https://github.com/Zinit-mid/TayCamViet/commit/4726ef17213920c82c88427bdc93ca0c51a3d8ff). Các lệnh xử lý AI, kho khóa, ảnh chụp, web điện thoại và cập nhật đã được viết lại theo giao diện 0.3.1. [Các script Windows](questlens/src-tauri/scripts) được khôi phục hoặc viết lại và nhúng lúc biên dịch.
+### 3. Tay Cầm Việt & HidHide
+- Quản lý hồ sơ, gán nút, kiểm tra tín hiệu analog/trigger/nút bấm theo thời gian thực.
+- Tích hợp cài đặt & cấu hình **HidHide** với xác nhận trực tiếp trên giao diện.
 
-[Giao diện TypeScript và React](questlens/src) được phục dựng từ mã TypeScript còn lưu và hành vi của bản 0.3.1, gồm cả bản sửa chia sẻ LAN trên iPad. Không có bản gốc để đối chiếu từng dòng. Bản build dùng mã nguồn trong questlens/src. Thư mục recovered chỉ lưu bản tham khảo cho công cụ chuyển kênh cũ.
+## Phát triển & Build
 
-Trong thư mục questlens, chạy `npm ci`, sau đó `npm run build`. Để chạy kiểm thử giao diện, dùng `npx playwright install chromium` và `npm run test:ui`. Xem [hướng dẫn biên dịch Windows](questlens/README.md) trước khi chạy Cargo. Gói kiểm thử không tự thay thế bản đang phát hành.
+```bash
+cd questlens
+npm ci
+npm run build
+npx playwright install chromium
+npm run test:ui
+```
 
-## Bản Windows 0.3.2
-
-[Tải QuestLens 0.3.2](https://raw.githubusercontent.com/Zinit-mid/QuestLens/main/questlens/QuestLens-0.3.2-Windows-x64.zip). Người dùng 0.3.1 chọn **Kiểm tra cập nhật** để chuyển sang kho này. Giữ kênh cũ tại TayCamViet cho các bản chưa chuyển.
-
-Công cụ lịch sử [bridge.py](tools/bridge.py) chỉ dùng để tái tạo gói chuyển kênh. Không cần chạy khi phát triển backend.
+Xem thêm [hướng dẫn biên dịch Windows](questlens/README.md) để build Rust/Tauri (`cargo test --locked --workspace --features questlens/custom-protocol` và `cargo build --locked --workspace --release --features questlens/custom-protocol`).

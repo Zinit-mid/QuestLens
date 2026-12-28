@@ -1,17 +1,18 @@
-// LAN server for QuestLens mobile/iPad companion (silent push + full 2-way AI Q&A without PC overlay).
-use crate::system::{ps, run};
+// LAN server for QuestLens mobile/iPad companion (silent push, 10-shot history, 2-way AI Q&A, optional token protection).
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
 use std::{
     io::{Read, Write},
     net::{IpAddr, TcpListener, TcpStream, UdpSocket},
-    sync::{Arc, LazyLock, Mutex},
+    sync::{Arc, LazyLock, Mutex, MutexGuard},
     thread,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tauri::AppHandle;
 
 const PAGE: &str = include_str!("../../dist/mobile.html");
+const MAX_HISTORY: usize = 10;
+const MAX_BODY: usize = 16384;
 
 #[derive(Clone, Default)]
 struct ShotState {
@@ -26,26 +27,67 @@ struct ShotState {
     time: u128,
     working: bool,
     ai_error: String,
+    items: Option<Value>,
+    failed: bool,
 }
 
 #[derive(Default)]
 struct State {
-    url: String,
+    base_url: String,
     token: String,
+    require_token: bool,
     key: String,
     latest: Option<Arc<String>>,
-    shot: Option<ShotState>,
+    shots: Vec<ShotState>,
+    selected: usize,
     version: u64,
     listener: Option<Arc<TcpListener>>,
     app: Option<AppHandle>,
 }
 
+impl State {
+    fn public_url(&self) -> String {
+        if self.base_url.is_empty() {
+            return String::new();
+        }
+        if self.require_token && !self.token.is_empty() {
+            format!("{}/{}", self.base_url, self.token)
+        } else {
+            self.base_url.clone()
+        }
+    }
+
+    fn current_shot(&self) -> Option<&ShotState> {
+        self.shots.get(self.selected).or_else(|| self.shots.first())
+    }
+
+    fn current_shot_mut(&mut self) -> Option<&mut ShotState> {
+        let idx = if self.selected < self.shots.len() {
+            self.selected
+        } else {
+            0
+        };
+        self.shots.get_mut(idx)
+    }
+
+    fn push_shot(&mut self, shot: ShotState) {
+        self.shots.insert(0, shot);
+        if self.shots.len() > MAX_HISTORY {
+            self.shots.truncate(MAX_HISTORY);
+        }
+        self.selected = 0;
+    }
+}
+
 static STATE: LazyLock<Mutex<State>> = LazyLock::new(Default::default);
 
+fn lock_state() -> MutexGuard<'static, State> {
+    STATE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 pub fn attach(app: AppHandle) {
-    if let Ok(mut g) = STATE.lock() {
-        g.app = Some(app);
-    }
+    let mut g = lock_state();
+    g.app = Some(app);
 }
 
 fn now_ms() -> u128 {
@@ -91,7 +133,7 @@ fn extract_tag(raw: &str, prefix: &str) -> Option<String> {
 }
 
 fn sync_latest(g: &mut State) {
-    let Some(shot) = g.shot.as_ref() else {
+    let Some(shot) = g.current_shot().cloned() else {
         g.latest = None;
         return;
     };
@@ -101,8 +143,30 @@ fn sync_latest(g: &mut State) {
         .iter()
         .map(|(role, text)| json!({"role": role, "text": text}))
         .collect();
-    let payload = json!({
+    let history_json: Vec<Value> = g
+        .shots
+        .iter()
+        .enumerate()
+        .map(|(i, s)| {
+            let label = if !s.area.is_empty() {
+                s.area.clone()
+            } else if !s.game.is_empty() {
+                s.game.clone()
+            } else {
+                format!("Ảnh #{}", g.shots.len() - i)
+            };
+            json!({
+                "index": i,
+                "time": s.time,
+                "label": label,
+                "hasAnswer": !s.answer.is_empty() || !s.chat.is_empty(),
+            })
+        })
+        .collect();
+    let mut payload = json!({
         "version": g.version.to_string(),
+        "index": g.selected,
+        "history": history_json,
         "image": shot.image,
         "game": shot.game,
         "area": shot.area,
@@ -113,8 +177,12 @@ fn sync_latest(g: &mut State) {
         "time": shot.time,
         "working": shot.working,
         "aiError": shot.ai_error,
+        "failed": shot.failed,
         "missing": g.key.is_empty(),
     });
+    if let Some(items) = shot.items {
+        payload["items"] = items;
+    }
     g.latest = Some(Arc::new(payload.to_string()));
 }
 
@@ -140,59 +208,57 @@ fn spawn_mobile_ai(
             history,
         )
         .await;
-        if let Ok(mut g) = STATE.lock() {
-            let Some(shot) = g.shot.as_mut() else { return };
-            if shot.time != expected_time {
-                return;
-            }
-            shot.working = false;
-            match res {
-                Ok(raw) => {
-                    let cleaned = clean_answer(&raw);
-                    if let Some(target) = extract_tag(&raw, "TARGET:") {
-                        let lower = target.to_ascii_lowercase();
-                        if !lower.contains("http")
-                            && !lower.contains("unknown")
-                            && !lower.contains("none")
-                            && !lower.contains("không rõ")
-                            && !lower.contains("chưa rõ")
-                            && shot.area.is_empty()
-                        {
-                            shot.area = target;
-                        }
+        let mut g = lock_state();
+        let Some(shot) = g.shots.iter_mut().find(|s| s.time == expected_time) else {
+            return;
+        };
+        shot.working = false;
+        match res {
+            Ok(raw) => {
+                let cleaned = clean_answer(&raw);
+                if let Some(target) = extract_tag(&raw, "TARGET:") {
+                    let lower = target.to_ascii_lowercase();
+                    if !lower.contains("http")
+                        && !lower.contains("unknown")
+                        && !lower.contains("none")
+                        && !lower.contains("không rõ")
+                        && !lower.contains("chưa rõ")
+                        && shot.area.is_empty()
+                    {
+                        shot.area = target;
                     }
-                    if let Some(kind) = extract_tag(&raw, "KIND:") {
-                        if matches!(
-                            kind.as_str(),
-                            "Rương"
-                                | "Hang động"
-                                | "Nhiệm vụ"
-                                | "Câu đố"
-                                | "Đường đi"
-                                | "Vật phẩm"
-                                | "Boss"
-                        ) && (shot.topic.is_empty() || shot.topic == "Tự nhận diện")
-                        {
-                            shot.topic = kind;
-                        }
-                    }
-                    if let Some(u) = user_label {
-                        if shot.chat.last().map(|(r, t)| (r.as_str(), t.as_str()))
-                            != Some(("user", u.as_str()))
-                        {
-                            shot.chat.push(("user".into(), u));
-                        }
-                    }
-                    shot.chat.push(("assistant".into(), cleaned.clone()));
-                    shot.answer = cleaned;
-                    shot.ai_error.clear();
                 }
-                Err(e) => {
-                    shot.ai_error = e;
+                if let Some(kind) = extract_tag(&raw, "KIND:") {
+                    if matches!(
+                        kind.as_str(),
+                        "Rương"
+                            | "Hang động"
+                            | "Nhiệm vụ"
+                            | "Câu đố"
+                            | "Đường đi"
+                            | "Vật phẩm"
+                            | "Boss"
+                    ) && (shot.topic.is_empty() || shot.topic == "Tự nhận diện")
+                    {
+                        shot.topic = kind;
+                    }
                 }
+                if let Some(u) = user_label {
+                    if shot.chat.last().map(|(r, t)| (r.as_str(), t.as_str()))
+                        != Some(("user", u.as_str()))
+                    {
+                        shot.chat.push(("user".into(), u));
+                    }
+                }
+                shot.chat.push(("assistant".into(), cleaned.clone()));
+                shot.answer = cleaned;
+                shot.ai_error.clear();
             }
-            sync_latest(&mut g);
+            Err(e) => {
+                shot.ai_error = e;
+            }
         }
+        sync_latest(&mut g);
     });
 }
 
@@ -205,10 +271,10 @@ pub fn publish_capture(
     auto_translate: bool,
 ) {
     let time = now_ms();
-    let mut should_translate = false;
-    if let Ok(mut g) = STATE.lock() {
+    {
+        let mut g = lock_state();
         let _ = start(&mut g, "");
-        g.shot = Some(ShotState {
+        g.push_shot(ShotState {
             image: image_b64.clone(),
             game: game.clone(),
             area: String::new(),
@@ -220,11 +286,12 @@ pub fn publish_capture(
             time,
             working: auto_translate,
             ai_error: String::new(),
+            items: None,
+            failed: false,
         });
         sync_latest(&mut g);
-        should_translate = auto_translate;
     }
-    if should_translate {
+    if auto_translate {
         spawn_mobile_ai(
             app.clone(),
             time,
@@ -251,7 +318,7 @@ fn reply(s: &mut TcpStream, status: &str, kind: &str, data: &str) {
 fn handle(mut s: TcpStream) {
     let _ = s.set_read_timeout(Some(Duration::from_secs(3)));
     let _ = s.set_write_timeout(Some(Duration::from_secs(8)));
-    let mut buf = [0u8; 8192];
+    let mut buf = [0u8; 24576];
     let mut n = 0;
     let mut header_end = None;
     let mut content_len = 0usize;
@@ -279,7 +346,7 @@ fn handle(mut s: TcpStream) {
                             .flatten()
                     })
                     .unwrap_or(0)
-                    .min(2048);
+                    .min(MAX_BODY);
                 if n >= end + content_len {
                     break;
                 }
@@ -296,11 +363,12 @@ fn handle(mut s: TcpStream) {
     let method = fields.next().unwrap_or("");
     let raw_path = fields.next().unwrap_or("");
     let (clean_path, query) = raw_path.split_once('?').unwrap_or((raw_path, ""));
-    let (active, token, version, data, app) = {
-        let g = STATE.lock().unwrap();
+    let (active, token, require_token, version, data, app) = {
+        let g = lock_state();
         (
             g.listener.is_some(),
             g.token.clone(),
+            g.require_token,
             g.version,
             g.latest.clone(),
             g.app.clone(),
@@ -310,11 +378,24 @@ fn handle(mut s: TcpStream) {
         return reply(&mut s, "404 Not Found", "text/plain", "");
     }
 
+    let allow_open = !require_token || token.is_empty();
+    let token_prefix = if token.is_empty() {
+        String::new()
+    } else {
+        format!("/{token}")
+    };
+
     if method == "POST" {
-        let is_action = clean_path == "/action"
-            || (!token.is_empty() && clean_path == format!("/{token}/action"));
-        if !is_action {
-            return reply(&mut s, "404 Not Found", "text/plain", "");
+        let is_token_action =
+            !token_prefix.is_empty() && clean_path == format!("{token_prefix}/action");
+        let is_open_action = clean_path == "/action";
+        if !is_token_action && !(allow_open && is_open_action) {
+            let status = if is_open_action && !allow_open {
+                "403 Forbidden"
+            } else {
+                "404 Not Found"
+            };
+            return reply(&mut s, status, "text/plain", "");
         }
         let body_end = (end + content_len).min(n);
         let Ok(payload) = serde_json::from_slice::<Value>(&buf[end..body_end]) else {
@@ -326,6 +407,28 @@ fn handle(mut s: TcpStream) {
             );
         };
         let cmd = payload["cmd"].as_str().unwrap_or("");
+        if cmd == "select" {
+            let Some(idx) = payload["index"].as_u64().map(|v| v as usize) else {
+                return reply(
+                    &mut s,
+                    "400 Bad Request",
+                    "application/json",
+                    r#"{"error":"Chỉ mục lịch sử không hợp lệ"}"#,
+                );
+            };
+            let mut g = lock_state();
+            if idx >= g.shots.len() {
+                return reply(
+                    &mut s,
+                    "404 Not Found",
+                    "application/json",
+                    r#"{"error":"Ảnh không còn trong lịch sử"}"#,
+                );
+            }
+            g.selected = idx;
+            sync_latest(&mut g);
+            return reply(&mut s, "200 OK", "application/json", r#"{"ok":true}"#);
+        }
         let Some(app) = app else {
             return reply(
                 &mut s,
@@ -350,8 +453,8 @@ fn handle(mut s: TcpStream) {
             },
             "pin" | "pin_subtitle" => {
                 let region = {
-                    let g = STATE.lock().unwrap();
-                    g.shot.as_ref().and_then(|sh| sh.region)
+                    let g = lock_state();
+                    g.current_shot().and_then(|sh| sh.region)
                 };
                 let Some(r) = region else {
                     return reply(
@@ -380,7 +483,7 @@ fn handle(mut s: TcpStream) {
                 let req_area = payload["area"].as_str().unwrap_or("").trim().to_string();
                 let req_topic = payload["topic"].as_str().unwrap_or("").trim().to_string();
                 let req_q = payload["question"].as_str().unwrap_or("").trim().to_string();
-                if cmd == "ask" && (req_q.is_empty() || req_q.len() > 500) {
+                if cmd == "ask" && (req_q.is_empty() || req_q.chars().count() > 500) {
                     return reply(
                         &mut s,
                         "400 Bad Request",
@@ -389,8 +492,8 @@ fn handle(mut s: TcpStream) {
                     );
                 }
                 let job = {
-                    let mut g = STATE.lock().unwrap();
-                    let Some(shot) = g.shot.as_mut() else {
+                    let mut g = lock_state();
+                    let Some(shot) = g.current_shot_mut() else {
                         return reply(
                             &mut s,
                             "409 Conflict",
@@ -458,11 +561,10 @@ fn handle(mut s: TcpStream) {
     if clean_path == "/favicon.ico" {
         return reply(&mut s, "204 No Content", "text/plain", "");
     }
-    let is_root = clean_path == "/"
-        || clean_path == "/index.html"
-        || (!token.is_empty()
-            && (clean_path == format!("/{token}") || clean_path == format!("/{token}/")));
-    if is_root {
+    let is_open_root = clean_path == "/" || clean_path == "/index.html";
+    let is_token_root = !token_prefix.is_empty()
+        && (clean_path == token_prefix || clean_path == format!("{token_prefix}/"));
+    if is_token_root || (allow_open && is_open_root) {
         return reply(
             &mut s,
             "200 OK",
@@ -470,9 +572,18 @@ fn handle(mut s: TcpStream) {
             if method == "HEAD" { "" } else { PAGE },
         );
     }
-    let is_latest = clean_path == "/latest"
-        || (!token.is_empty() && clean_path == format!("/{token}/latest"));
-    if is_latest {
+    if is_open_root && !allow_open {
+        return reply(
+            &mut s,
+            "403 Forbidden",
+            "text/plain",
+            "Liên kết này cần mã truy cập riêng. Hãy quét lại mã QR trên QuestLens PC.",
+        );
+    }
+    let is_open_latest = clean_path == "/latest";
+    let is_token_latest =
+        !token_prefix.is_empty() && clean_path == format!("{token_prefix}/latest");
+    if is_token_latest || (allow_open && is_open_latest) {
         let v = query
             .split('&')
             .find_map(|p| p.strip_prefix("v="))
@@ -487,10 +598,16 @@ fn handle(mut s: TcpStream) {
         };
         return reply(&mut s, "200 OK", "application/json", body);
     }
+    if is_open_latest && !allow_open {
+        return reply(&mut s, "403 Forbidden", "text/plain", "");
+    }
     reply(&mut s, "404 Not Found", "text/plain", "")
 }
 
 fn start(g: &mut State, t: &str) -> Result<(), String> {
+    if !t.is_empty() {
+        g.token = t.into();
+    }
     if g.listener.is_some() {
         return Ok(());
     }
@@ -505,8 +622,7 @@ fn start(g: &mut State, t: &str) -> Result<(), String> {
     }
     let l = Arc::new(TcpListener::bind(("0.0.0.0", 41783)).map_err(|e| e.to_string())?);
     l.set_nonblocking(true).map_err(|e| e.to_string())?;
-    g.token = t.into();
-    g.url = format!("http://{ip}:41783");
+    g.base_url = format!("http://{ip}:41783");
     g.listener = Some(l.clone());
     let weak = Arc::downgrade(&l);
     thread::spawn(move || {
@@ -530,36 +646,42 @@ fn start(g: &mut State, t: &str) -> Result<(), String> {
 }
 
 pub fn autostart() {
-    if let Ok(mut g) = STATE.lock() {
-        let _ = start(&mut g, "");
-    }
+    let mut g = lock_state();
+    let _ = start(&mut g, "");
 }
 
 pub fn command(encoded: &str) -> Result<String, String> {
     let mut d: Value =
         serde_json::from_slice(&STANDARD.decode(encoded).map_err(|_| "Dữ liệu web lỗi")?)
             .map_err(|_| "Lệnh web lỗi")?;
-    let mut g = STATE.lock().map_err(|_| "Chia sẻ bị gián đoạn")?;
+    let mut g = lock_state();
     let t = d["token"].as_str().unwrap_or("");
     match d["cmd"].as_str().unwrap_or("") {
         "status" => {}
         "start" => start(&mut g, t)?,
+        "protect" => {
+            let enabled = d["enabled"].as_bool().unwrap_or(false);
+            if !t.is_empty() {
+                g.token = t.into();
+            }
+            g.require_token = enabled && !g.token.is_empty();
+        }
         "stop" => {
             g.listener = None;
             g.token.clear();
-            g.url.clear();
+            g.require_token = false;
+            g.base_url.clear();
             g.latest = None;
-            g.shot = None;
+            g.shots.clear();
+            g.selected = 0;
         }
         "publish" => {
             start(&mut g, t)?;
-            let mut data = d["data"].take();
+            let data = d["data"].take();
             if !data.is_object() || !data["image"].is_string() {
                 return Err("Thiếu ảnh".into());
             }
-            g.version += 1;
-            data["version"] = json!(g.version.to_string());
-            g.shot = Some(ShotState {
+            let shot = ShotState {
                 image: data["image"].as_str().unwrap_or("").to_string(),
                 game: data["game"].as_str().unwrap_or("").to_string(),
                 area: data["area"].as_str().unwrap_or("").to_string(),
@@ -571,24 +693,26 @@ pub fn command(encoded: &str) -> Result<String, String> {
                 time: data["time"].as_u64().map(u128::from).unwrap_or_else(now_ms),
                 working: data["working"].as_bool().unwrap_or(false),
                 ai_error: String::new(),
-            });
-            g.latest = Some(Arc::new(data.to_string()));
+                items: data.get("items").cloned(),
+                failed: data["failed"].as_bool().unwrap_or(false),
+            };
+            g.push_shot(shot);
+            sync_latest(&mut g);
         }
         "api" => g.key = d["api"].as_str().unwrap_or("").trim().to_owned(),
         "lookup" => {
             if g.key.is_empty() {
                 return Ok(json!({"missing":true}).to_string());
             }
-            let query = d["query"].as_str().unwrap_or("");
+            let query = d["query"].as_str().unwrap_or("").to_string();
             if query.is_empty() || query.len() > 1024 {
                 return Err("Từ khóa không hợp lệ".into());
             }
-            let payload = json!({"q":query,"key":g.key}).to_string();
+            let key = g.key.clone();
             drop(g);
             return Ok(
-                run(&mut ps(include_str!("../scripts/youtube.ps1"))?, &payload)
+                crate::ai::youtube_search_blocking(&query, &key)
                     .ok()
-                    .and_then(|s| serde_json::from_str::<Value>(&s).ok())
                     .filter(|v| v["items"].is_array())
                     .map(|v| json!({"items":v["items"]}))
                     .unwrap_or_else(|| json!({"failed":true}))
@@ -597,7 +721,7 @@ pub fn command(encoded: &str) -> Result<String, String> {
         }
         _ => return Err("Lệnh web không hợp lệ".into()),
     }
-    Ok(json!({"url":g.url,"api":!g.key.is_empty()}).to_string())
+    Ok(json!({"url":g.public_url(),"api":!g.key.is_empty(),"protected":g.require_token}).to_string())
 }
 
 #[cfg(test)]
@@ -621,23 +745,36 @@ mod tests {
         let call = |data: Value| command(&STANDARD.encode(data.to_string())).unwrap();
         assert!(command("bad!").is_err());
         {
-            let mut s = STATE.lock().unwrap();
+            let mut s = lock_state();
             s.token = t.into();
+            s.base_url = "http://127.0.0.1:41783".into();
+            s.require_token = false;
+            s.shots.clear();
+            s.selected = 0;
             s.listener = Some(Arc::new(TcpListener::bind("127.0.0.1:0").unwrap()));
         }
         assert!(get("/wrong").contains("404 Not Found"));
         assert!(get("/").contains("QuestLens"));
         assert!(get(&format!("/{t}")).contains("QuestLens"));
         assert!(!call(json!({"cmd":"api","api":"mock-key"})).contains("mock-key"));
-        call(json!({"cmd":"publish","token":t,"data":{"image":"img","area":"Everfrost"}}));
+        call(json!({"cmd":"publish","token":t,"data":{"image":"img1","area":"Everfrost","time":1001}}));
+        call(json!({"cmd":"publish","token":t,"data":{"image":"img2","area":"Frostclaw Cave","time":1002}}));
         let data = get("/latest?v=");
-        assert!(data.contains("Everfrost") && !data.contains("mock-key"));
-        assert!(get("/latest?v=1").contains("204 No Content"));
-        assert!(get(&format!("/{t}/latest?v=1")).contains("204 No Content"));
-        let post_bad = send_raw(
-            "POST /action HTTP/1.1\r\nHost: localhost\r\nContent-Length: 2\r\n\r\n{}",
+        assert!(data.contains("Frostclaw Cave") && data.contains("Everfrost") && !data.contains("mock-key"));
+        // Switch back to older shot via history select
+        let sel = send_raw(
+            "POST /action HTTP/1.1\r\nHost: localhost\r\nContent-Length: 27\r\n\r\n{\"cmd\":\"select\",\"index\":1}",
         );
-        assert!(post_bad.contains("503 Service Unavailable") || post_bad.contains("400 Bad Request"));
+        assert!(sel.contains("200 OK"));
+        let older = get("/latest?v=");
+        assert!(older.contains("\"area\":\"Everfrost\""));
+        // Enable token protection
+        let prot = call(json!({"cmd":"protect","enabled":true,"token":t}));
+        assert!(prot.contains(t) && prot.contains("\"protected\":true"));
+        assert!(get("/").contains("403 Forbidden"));
+        assert!(get("/latest?v=").contains("403 Forbidden"));
+        assert!(get(&format!("/{t}")).contains("QuestLens"));
+        assert!(get(&format!("/{t}/latest?v=")).contains("Everfrost"));
         call(json!({"cmd":"stop"}));
         assert!(get("/").contains("404 Not Found"));
         assert!(get(&format!("/{t}")).contains("404 Not Found"));

@@ -1,6 +1,14 @@
 // This page runs on a phone over HTTP. It only receives display data.
+type HistoryEntry = {
+  index: number;
+  time: number;
+  label: string;
+  hasAnswer?: boolean;
+};
 type SharedShot = {
   version: string;
+  index?: number;
+  history?: HistoryEntry[];
   image: string;
   game?: string;
   area: string;
@@ -18,6 +26,7 @@ type SharedShot = {
 type Match = { title: string; id: string; why: string; at?: number };
 type Elements = {
   topic: HTMLSelectElement;
+  history: HTMLSelectElement;
   edit: HTMLInputElement;
   ask: HTMLInputElement;
   shot: HTMLImageElement;
@@ -380,9 +389,16 @@ el("edit").addEventListener("keydown", (e) => {
     runManualSearch();
   }
 });
+el("history").onchange = () => {
+  const index = Number(el("history").value);
+  if (Number.isFinite(index)) {
+    void sendRemote({ cmd: "select", index }, "Đang chuyển sang ảnh đã chọn…");
+  }
+};
 function render(d: SharedShot | null) {
   if (!d) {
     current = null;
+    el("history").hidden = true;
     el("shotbox").hidden = true;
     el("imgactions").hidden = true;
     el("pinbox").hidden = true;
@@ -392,6 +408,24 @@ function render(d: SharedShot | null) {
   }
   current = d;
   version = d.version;
+  const hist = el("history");
+  if (d.history && d.history.length > 1) {
+    hist.replaceChildren();
+    for (const h of d.history) {
+      const t = new Date(h.time).toLocaleTimeString("vi-VN", {
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+      });
+      const prefix = h.index === 0 ? "Mới nhất" : `Ảnh #${d.history.length - h.index}`;
+      const badge = h.hasAnswer ? " · AI" : "";
+      hist.add(new Option(`${prefix} · ${h.label} (${t})${badge}`, String(h.index)));
+    }
+    hist.value = String(d.index ?? 0);
+    hist.hidden = false;
+  } else {
+    hist.hidden = true;
+  }
   el("shotbox").hidden = !d.image;
   el("imgactions").hidden = !d.image;
   el("pinbox").hidden = !d.manual;

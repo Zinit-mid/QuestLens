@@ -1,4 +1,4 @@
-use crate::system::{blocking, ps, run};
+use crate::system::blocking;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
 use std::{
@@ -9,6 +9,12 @@ use std::{
     time::{Duration, Instant},
 };
 use tauri::Manager;
+use windows_sys::Win32::{
+    Foundation::LocalFree,
+    Security::Cryptography::{
+        CryptProtectData, CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB,
+    },
+};
 type R<T> = Result<T, String>;
 fn endpoints(p: &str) -> R<(&'static str, &'static str)> {
     Ok(match p {
@@ -93,15 +99,70 @@ struct Pool {
 }
 static KEYS: LazyLock<Mutex<HashMap<String, Pool>>> = LazyLock::new(Default::default);
 fn protect(data: &[u8], save: bool) -> R<Vec<u8>> {
-    let input = json!({"save":save,"data":STANDARD.encode(data)});
-    let out = run(
-        &mut ps(include_str!("../scripts/vault.ps1"))?,
-        &input.to_string(),
-    )
-    .map_err(|_| "Windows không xử lý được kho khóa. Dữ liệu cũ được giữ nguyên.")?;
-    STANDARD
-        .decode(out)
-        .map_err(|_| "Dữ liệu kho khóa không hợp lệ".into())
+    let len = u32::try_from(data.len()).map_err(|_| "Dữ liệu kho khóa quá lớn")?;
+    let input = CRYPT_INTEGER_BLOB {
+        cbData: len,
+        pbData: data.as_ptr() as *mut u8,
+    };
+    let mut output = CRYPT_INTEGER_BLOB {
+        cbData: 0,
+        pbData: std::ptr::null_mut(),
+    };
+    let ok = unsafe {
+        if save {
+            CryptProtectData(
+                &input,
+                std::ptr::null(),
+                std::ptr::null(),
+                std::ptr::null(),
+                std::ptr::null(),
+                CRYPTPROTECT_UI_FORBIDDEN,
+                &mut output,
+            )
+        } else {
+            CryptUnprotectData(
+                &input,
+                std::ptr::null_mut(),
+                std::ptr::null(),
+                std::ptr::null(),
+                std::ptr::null(),
+                CRYPTPROTECT_UI_FORBIDDEN,
+                &mut output,
+            )
+        }
+    };
+    if ok == 0 || output.pbData.is_null() {
+        return Err("Windows không xử lý được kho khóa. Dữ liệu cũ được giữ nguyên.".into());
+    }
+    let result = unsafe { std::slice::from_raw_parts(output.pbData, output.cbData as usize) }.to_vec();
+    unsafe {
+        LocalFree(output.pbData as _);
+    }
+    Ok(result)
+}
+
+pub fn youtube_search_blocking(query: &str, key: &str) -> R<Value> {
+    let q = query.to_string();
+    let k = key.to_string();
+    tauri::async_runtime::block_on(async move {
+        let res = HTTP_CLIENT
+            .get("https://youtube.googleapis.com/youtube/v3/search")
+            .timeout(Duration::from_secs(18))
+            .query(&[
+                ("part", "snippet"),
+                ("type", "video"),
+                ("maxResults", "12"),
+                ("q", q.as_str()),
+            ])
+            .header("x-goog-api-key", k)
+            .send()
+            .await
+            .map_err(|e| e.to_string())?;
+        if !res.status().is_success() {
+            return Err(format!("HTTP {}", res.status().as_u16()));
+        }
+        res.json::<Value>().await.map_err(|e| e.to_string())
+    })
 }
 impl Pool {
     fn add(&mut self, key: &str, saved: bool) -> R<()> {
@@ -575,6 +636,21 @@ pub async fn ask_from_mobile(
         }
     );
 
+    let compact_b64 = {
+        let orig = image_b64.clone();
+        blocking(move || {
+            let Ok(raw) = STANDARD.decode(orig.as_bytes()) else {
+                return Ok(orig);
+            };
+            match questlens_core::capture::downscale_png(&raw, 1280) {
+                Ok(smaller) if smaller.len() < raw.len() => Ok(STANDARD.encode(smaller)),
+                _ => Ok(orig),
+            }
+        })
+        .await
+        .unwrap_or(image_b64)
+    };
+
     let dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
     let mut last_err = String::from("Chưa cấu hình khóa AI trong Cài đặt → Trợ lý AI trên PC.");
     for vendor in vendors {
@@ -607,7 +683,7 @@ pub async fn ask_from_mobile(
                 _ => continue,
             }
         };
-        let body = build_vision_body(&vendor, &model, use_search, &prompt, &image_b64);
+        let body = build_vision_body(&vendor, &model, use_search, &prompt, &compact_b64);
         for slot in slots {
             match vision(app.clone(), vendor.clone(), slot, body.clone()).await {
                 Ok(res) => {

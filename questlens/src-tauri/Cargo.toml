@@ -1,6 +1,6 @@
 [package]
 name="questlens"
-version="0.5.1"
+version="0.5.2"
 edition="2021"
 
 [[bin]]
@@ -13,7 +13,7 @@ tauri-build="2"
 [dependencies]
 serde_json="1"
 base64="0.22"
-windows-sys={version="0.59",features=["Win32_UI_Input_KeyboardAndMouse","Win32_UI_WindowsAndMessaging"]}
+windows-sys={version="0.59",features=["Win32_UI_Input_KeyboardAndMouse","Win32_UI_WindowsAndMessaging","Win32_Security_Cryptography","Win32_Foundation"]}
 tauri={version="2",features=["tray-icon"]}
 questlens-core={path="../crates/questlens-core"}
 tay-cam-viet={path="../crates/tay-cam-viet"}
