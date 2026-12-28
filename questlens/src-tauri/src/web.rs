@@ -556,13 +556,15 @@ async fn start_server() -> Result<oneshot::Sender<()>, String> {
     let (tx, mut rx) = oneshot::channel::<()>();
     tauri::async_runtime::spawn(async move {
         loop {
-            tokio::select! {
-                _ = &mut rx => break,
-                res = listener.accept() => {
-                    if let Ok((stream, _)) = res {
-                        tauri::async_runtime::spawn(handle_client(stream));
-                    }
-                }
+            if rx.try_recv().is_ok()
+                || matches!(rx.try_recv(), Err(oneshot::error::TryRecvError::Closed))
+            {
+                break;
+            }
+            if let Ok(Ok((stream, _))) =
+                tokio::time::timeout(Duration::from_millis(120), listener.accept()).await
+            {
+                tauri::async_runtime::spawn(handle_client(stream));
             }
         }
     });
