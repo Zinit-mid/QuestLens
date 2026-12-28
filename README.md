@@ -4,7 +4,7 @@ Trợ lý chơi game trên Windows x64: chụp màn hình DXGI, dịch nhanh ph�
 
 Xem [Hướng dẫn sử dụng chi tiết](questlens/HUONG-DAN.md) hoặc tải bản mới nhất tại [GitHub Releases](https://github.com/Zinit-mid/QuestLens/releases/latest).
 
-## Tính năng chính (v0.5.2)
+## Tính năng chính (v0.5.3)
 
 ### 1. Trợ lý chơi game & màn hình phụ điện thoại / iPad
 - **Đa game tự động**: Tự nhận diện tên cửa sổ game đang mở (hoặc nhập thủ công tên game ở trang chủ).
@@ -24,7 +24,11 @@ Xem [Hướng dẫn sử dụng chi tiết](questlens/HUONG-DAN.md) hoặc tải
 - Kiểm tra song song DNS, IP phân giải thực tế, file `hosts`, TCP 443, HTTPS, CDN, Community và trang đăng nhập.
 - **Sửa và mở Store trong Steam**: Ưu tiên áp dụng quy tắc NRPT cho `.steampowered.com` và `.steamcommunity.com`, tự dự phòng sang đặt DNS IPv4/IPv6 cho card mạng (có sao lưu để **Khôi phục DNS** bất cứ lúc nào) và làm mới `steamwebhelper.exe` để vào Store trong vài giây.
 
-### 3. Tay Cầm Việt & HidHide
+### 3. Truy cập Web • Mở khóa web bị chặn (DoH + tách gói TLS)
+- Mục riêng xử lý các trang web bị chặn DNS hoặc lỗi đặt lại kết nối `ERR_CONNECTION_RESET` (chặn SNI) bằng proxy cục bộ user-space (`127.0.0.1:41784`) kết hợp **DoH (Cloudflare 1.1.1.1 / Google 8.8.8.8)** và **tách gói TLS ClientHello**.
+- Áp dụng theo danh sách tên miền qua Windows PAC (`AutoConfigURL`) — **không cài driver kernel**, an toàn cho anti-cheat game, không ảnh hưởng ping game và tự khôi phục sạch khi tắt hoặc thoát QuestLens.
+
+### 4. Tay Cầm Việt & HidHide
 - Quản lý hồ sơ, gán nút, kiểm tra tín hiệu analog/trigger/nút bấm theo thời gian thực.
 - Tích hợp cài đặt & cấu hình **HidHide** với xác nhận trực tiếp trên giao diện.
 

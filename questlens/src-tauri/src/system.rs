@@ -89,6 +89,7 @@ pub async fn update(app: tauri::AppHandle, want: Option<String>) -> Result<Strin
             .env("QL_HASH", hash)
             .spawn()
             .map_err(|e| e.to_string())?;
+        crate::web::stop_on_exit();
         app.state::<tay_cam_viet::Controller>().stop();
         app.exit(0);
         Ok("restart".into())

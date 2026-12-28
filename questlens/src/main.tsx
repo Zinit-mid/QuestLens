@@ -1,4 +1,5 @@
 import { Steam } from "./Steam";
+import { WebUnlock } from "./WebUnlock";
 import React, { useEffect, useState, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import { invoke } from "@tauri-apps/api/core";
@@ -25,6 +26,7 @@ const tabs = {
   home: "QuestLens",
   controller: "Tay Cầm Việt",
   steam: "Steam",
+  web: "Truy cập Web",
   settings: "Cài đặt",
 };
 const actions = [
@@ -271,6 +273,8 @@ function Hub() {
           </>
         ) : tab === "steam" ? (
           <Steam />
+        ) : tab === "web" ? (
+          <WebUnlock />
         ) : tab === "controller" ? (
           <Controller />
         ) : (
@@ -507,7 +511,7 @@ function Updater() {
   return (
     <div className="updates">
       <div>
-        <small>{"QUESTLENS　v0.5.2"}</small>
+        <small>{"QUESTLENS　v0.5.3"}</small>
         <button disabled={busy} onClick={check}>
           {busy
             ? "Đang xử lý…"

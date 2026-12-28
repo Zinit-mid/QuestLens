@@ -129,6 +129,30 @@ const { chromium } = require("playwright"),
             }
             if (op === "lens" && v.cmd === "settings")
               return { buttons: [112, 0, 176], issues: [] };
+            if (op === "web_unlock") {
+              window._web = window._web || {
+                active: false,
+                domains: [],
+                all_sites: false,
+                doh: "cloudflare",
+                pac_url: "http://127.0.0.1:41784/proxy.pac",
+                port: 41784,
+              };
+              if (v.cmd === "add") window._web.domains.push(v.domain);
+              if (v.cmd === "remove")
+                window._web.domains = window._web.domains.filter((x) => x !== v.domain);
+              if (v.cmd === "start") window._web.active = true;
+              if (v.cmd === "stop") window._web.active = false;
+              if (v.cmd === "test")
+                return {
+                  ok: true,
+                  host: v.domain,
+                  ip: "93.184.216.34",
+                  ms: 35,
+                  msg: "Thông suốt! DoH + tách gói TLS thành công.",
+                };
+              return { ...window._web, domains: [...window._web.domains] };
+            }
             if (op === "hid")
               return {
                 apps: [],
@@ -164,6 +188,12 @@ const { chromium } = require("playwright"),
           calls.some(([op, v]) => op === "steam_action" && v.key === "open"),
         );
         await p.evaluate(() => localStorage.removeItem("steam_ok_dns"));
+        await click("Truy cập Web");
+        await p.getByLabel("Tên miền cần mở khóa").fill("test-site.org");
+        await click("+ Thêm");
+        await p.getByText("test-site.org", { exact: true }).waitFor();
+        await click("Bật mở khóa Web");
+        await p.getByText("● Đang bật mở khóa Web").waitFor();
         await click("Tay Cầm Việt");
         await p
           .getByText("USB", { exact: true })

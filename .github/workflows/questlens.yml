@@ -78,7 +78,7 @@ jobs:
           $tag = "v${{ steps.pkg.outputs.version }}"
           $zip = "${{ steps.pkg.outputs.zip }}"
           Copy-Item release-update.json update.json -Force
-          gh release create $tag $zip update.json --target $env:GITHUB_SHA --title "QuestLens ${{ steps.pkg.outputs.version }}" --notes "QuestLens v0.5.2: sua xac nhan HidHide truc tiep tren giao dien, them to hop nut tay cam cho Dich nhanh (Alt+T), nen anh 2K/4K truoc khi gui AI tu dien thoai, luu lich su 10 anh gan nhat tren dien thoai/iPad, tang gioi han cau hoi len 16KB, them tuy chon khoa LAN bang ma rieng cho Wi-Fi cong cong, thay vault.ps1/youtube.ps1 bang Rust thuan (Win32 DPAPI + reqwest) va don dep repo."
+          gh release create $tag $zip update.json --target $env:GITHUB_SHA --title "QuestLens ${{ steps.pkg.outputs.version }}" --notes "QuestLens v0.5.3: them muc Truy cap Web rieng biet ho tro mo khoa trang web bi chan DNS va ERR_CONNECTION_RESET (chan SNI) bang proxy cuc bo DoH (1.1.1.1 / 8.8.8.8) + tach goi TLS ClientHello + Windows PAC theo danh sach ten mien, khong cai driver kernel, khong anh huong ping game."
           if ($LASTEXITCODE) { throw "Release failed" }
       - name: Migrate the QuestLens 0.3.2 update channel
         if: github.ref == 'refs/heads/main' && steps.pkg.outputs.version == '0.4.0'

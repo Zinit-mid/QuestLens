@@ -12,6 +12,7 @@ mod ai;
 mod lens;
 mod phone;
 mod system;
+mod web;
 use lens::lens;
 use serde_json::Value;
 #[tauri::command]
@@ -76,9 +77,11 @@ fn main() {
             system::read_text,
             steam::steam_check,
             steam::steam_action,
+            web::web_unlock,
             system::update
         ])
         .setup(|app| {
+            web::cleanup_stale_pac();
             lens::setup(app.handle());
             phone::attach(app.handle().clone());
             phone::autostart();
@@ -87,6 +90,7 @@ fn main() {
                 .text("home", "Mở QuestLens")
                 .text("controller", "Tay Cầm Việt")
                 .text("steam", "Steam • Kết nối")
+                .text("web", "Truy cập Web")
                 .text("settings", "Cài đặt")
                 .separator()
                 .text("exit", "Thoát QuestLens")
@@ -99,6 +103,7 @@ fn main() {
                 .on_menu_event(|app, event| {
                     let id = event.id().as_ref();
                     if id == "exit" {
+                        web::stop_on_exit();
                         app.state::<Controller>().stop();
                         app.exit(0)
                     } else if let Err(err) = show(app, id) {
