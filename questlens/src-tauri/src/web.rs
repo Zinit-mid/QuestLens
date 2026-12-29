@@ -31,6 +31,7 @@ struct WebConfig {
     domains: Vec<String>,
     all_sites: bool,
     doh: String,
+    split_mode: String,
 }
 
 impl Default for WebConfig {
@@ -39,6 +40,7 @@ impl Default for WebConfig {
             domains: vec![],
             all_sites: false,
             doh: "cloudflare".into(),
+            split_mode: "record".into(),
         }
     }
 }
@@ -137,10 +139,15 @@ fn load_config(app: &tauri::AppHandle) -> WebConfig {
         Some("google") => "google".into(),
         _ => "cloudflare".into(),
     };
+    let split_mode = match v["split_mode"].as_str() {
+        Some("tcp") => "tcp".into(),
+        _ => "record".into(),
+    };
     WebConfig {
         domains,
         all_sites,
         doh,
+        split_mode,
     }
 }
 
@@ -153,6 +160,7 @@ fn save_config(app: &tauri::AppHandle, cfg: &WebConfig) -> Result<(), String> {
         "domains": cfg.domains,
         "all_sites": cfg.all_sites,
         "doh": cfg.doh,
+        "split_mode": cfg.split_mode,
     });
     fs::write(path, body.to_string()).map_err(|e| e.to_string())
 }
@@ -335,9 +343,51 @@ async fn resolve_doh(host: &str, prefer: &str) -> Result<IpAddr, String> {
     Err(format!("Không phân giải được tên miền {host} qua DoH"))
 }
 
-/// Split a TLS ClientHello record into two RFC-compliant TLS handshake records
-/// so SNI-based DPI filters cannot read the hostname in the first packet/record.
-pub fn split_tls_client_hello(buf: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
+/// Locate the byte range `(start, end)` of the SNI hostname inside a TLS ClientHello
+/// handshake payload (`buf[5..5+rec_len]`).
+fn find_sni_range(payload: &[u8]) -> Option<(usize, usize)> {
+    // HandshakeType(1) + Length(3) + Version(2) + Random(32) = 38 bytes
+    if payload.len() < 43 || payload[0] != 0x01 {
+        return None;
+    }
+    let mut pos = 38usize;
+    let sid_len = *payload.get(pos)? as usize;
+    pos = pos.checked_add(1 + sid_len)?;
+    let cs_len = u16::from_be_bytes([*payload.get(pos)?, *payload.get(pos + 1)?]) as usize;
+    pos = pos.checked_add(2 + cs_len)?;
+    let comp_len = *payload.get(pos)? as usize;
+    pos = pos.checked_add(1 + comp_len)?;
+    let ext_total = u16::from_be_bytes([*payload.get(pos)?, *payload.get(pos + 1)?]) as usize;
+    pos = pos.checked_add(2)?;
+    let ext_end = pos.checked_add(ext_total)?.min(payload.len());
+
+    while pos + 4 <= ext_end {
+        let ext_type = u16::from_be_bytes([payload[pos], payload[pos + 1]]);
+        let ext_len = u16::from_be_bytes([payload[pos + 2], payload[pos + 3]]) as usize;
+        let data_start = pos + 4;
+        let data_end = data_start.checked_add(ext_len)?;
+        if data_end > ext_end {
+            break;
+        }
+        if ext_type == 0x0000 && ext_len >= 5 && payload[data_start + 2] == 0x00 {
+            let name_len =
+                u16::from_be_bytes([payload[data_start + 3], payload[data_start + 4]]) as usize;
+            let name_start = data_start + 5;
+            let name_end = name_start.checked_add(name_len)?;
+            if name_len >= 2 && name_end <= data_end {
+                return Some((name_start, name_end));
+            }
+        }
+        pos = data_end;
+    }
+    None
+}
+
+/// Split a TLS ClientHello right through the middle of the SNI hostname so neither
+/// packet/record contains the full hostname string.
+/// - `record_mode == true`: two RFC-compliant TLS handshake records.
+/// - `record_mode == false`: single TLS record split across two TCP segments.
+pub fn split_tls_client_hello(buf: &[u8], record_mode: bool) -> Option<(Vec<u8>, Vec<u8>)> {
     if buf.len() < 10 || buf[0] != 0x16 || buf[1] != 0x03 {
         return None;
     }
@@ -346,15 +396,20 @@ pub fn split_tls_client_hello(buf: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
         return None;
     }
     let payload = &buf[5..5 + rec_len];
-    // Handshake type 0x01 = ClientHello
     if payload[0] != 0x01 {
         return None;
     }
-    // Split near the start of ClientHello (first 2 bytes of handshake header)
-    // so the SNI extension is completely separated into the second TLS record.
-    let cut = 2usize;
-    let rem = rec_len - cut;
+    let cut = match find_sni_range(payload) {
+        Some((start, end)) => start + (end - start) / 2,
+        None => (rec_len / 2).clamp(2, rec_len - 1),
+    };
 
+    if !record_mode {
+        let tcp_cut = 5 + cut;
+        return Some((buf[..tcp_cut].to_vec(), buf[tcp_cut..].to_vec()));
+    }
+
+    let rem = rec_len - cut;
     let mut first = Vec::with_capacity(5 + cut);
     first.extend_from_slice(&[0x16, buf[1], buf[2], (cut >> 8) as u8, (cut & 0xff) as u8]);
     first.extend_from_slice(&payload[..cut]);
@@ -365,6 +420,23 @@ pub fn split_tls_client_hello(buf: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
     second.extend_from_slice(&buf[5 + rec_len..]);
 
     Some((first, second))
+}
+
+fn find_http_host_midpoint(req: &str) -> Option<usize> {
+    let lower = req.to_ascii_lowercase();
+    let idx = lower.find("\r\nhost:")?;
+    let line_start = idx + 2;
+    let line_end = req[line_start..]
+        .find("\r\n")
+        .map(|o| line_start + o)
+        .unwrap_or(req.len());
+    let val_start = line_start + 5;
+    let trimmed = req[val_start..line_end].trim();
+    if trimmed.len() < 2 {
+        return None;
+    }
+    let lead = req[val_start..line_end].len() - req[val_start..line_end].trim_start().len();
+    Some(val_start + lead + trimmed.len() / 2)
 }
 
 fn build_pac_script(cfg: &WebConfig) -> String {
@@ -444,7 +516,10 @@ async fn handle_client(mut client: TcpStream) {
                 .await;
             return;
         }
-        let doh = { lock_state().config.doh.clone() };
+        let (doh, record_mode) = {
+            let g = lock_state();
+            (g.config.doh.clone(), g.config.split_mode != "tcp")
+        };
         let Ok(ip) = resolve_doh(host, &doh).await else {
             let _ = client
                 .write_all(b"HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n")
@@ -471,18 +546,18 @@ async fn handle_client(mut client: TcpStream) {
             return;
         }
 
-        // Read initial TLS ClientHello and fragment it before forwarding.
+        // Read initial TLS ClientHello and split right through the middle of SNI.
         let mut hello = vec![0u8; 16384];
         let initial = match tokio::time::timeout(Duration::from_secs(5), client.read(&mut hello)).await
         {
             Ok(Ok(k)) if k > 0 => &hello[..k],
             _ => return,
         };
-        if let Some((part1, part2)) = split_tls_client_hello(initial) {
+        if let Some((part1, part2)) = split_tls_client_hello(initial, record_mode) {
             if upstream.write_all(&part1).await.is_err() || upstream.flush().await.is_err() {
                 return;
             }
-            tokio::time::sleep(Duration::from_millis(3)).await;
+            tokio::time::sleep(Duration::from_millis(12)).await;
             if upstream.write_all(&part2).await.is_err() || upstream.flush().await.is_err() {
                 return;
             }
@@ -494,7 +569,7 @@ async fn handle_client(mut client: TcpStream) {
         return;
     }
 
-    // Plain HTTP proxy forwarding (rewrite absolute-URI to origin-form)
+    // Plain HTTP proxy forwarding with mid-Host TCP split
     if let Some(rest) = target.strip_prefix("http://") {
         let (host_port, path) = match rest.split_once('/') {
             Some((hp, p)) => (hp, format!("/{p}")),
@@ -534,7 +609,16 @@ async fn handle_client(mut client: TcpStream) {
             }
         }
         rebuilt.push_str("Connection: close\r\n\r\n");
-        if upstream.write_all(rebuilt.as_bytes()).await.is_err() {
+        let bytes = rebuilt.as_bytes();
+        if let Some(mid) = find_http_host_midpoint(&rebuilt) {
+            if upstream.write_all(&bytes[..mid]).await.is_err() || upstream.flush().await.is_err() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(12)).await;
+            if upstream.write_all(&bytes[mid..]).await.is_err() || upstream.flush().await.is_err() {
+                return;
+            }
+        } else if upstream.write_all(bytes).await.is_err() {
             return;
         }
         if n > header_end && upstream.write_all(&buf[header_end..n]).await.is_err() {
@@ -577,6 +661,7 @@ fn status_json(g: &WebState) -> Value {
         "domains": g.config.domains,
         "all_sites": g.config.all_sites,
         "doh": g.config.doh,
+        "split_mode": g.config.split_mode,
         "pac_url": PAC_URL,
         "port": PROXY_PORT,
     })
@@ -611,7 +696,6 @@ fn build_probe_client_hello(host: &str) -> Vec<u8> {
     body.extend_from_slice(&[0x03, 0x03]); // TLS 1.2 legacy version
     body.extend_from_slice(&[0x42u8; 32]); // Random
     body.push(0x00); // Session ID length
-    // Cipher suites (AES_128_GCM_SHA256, CHACHA20, ECDHE_RSA/ECDSA)
     let ciphers: [u8; 10] = [
         0x13, 0x01, 0x13, 0x03, 0xc0, 0x2f, 0xc0, 0x2b, 0xcc, 0xa8,
     ];
@@ -634,6 +718,37 @@ fn build_probe_client_hello(host: &str) -> Vec<u8> {
     rec
 }
 
+async fn probe_tls(ip: IpAddr, host: &str, record_mode: bool) -> Result<u64, String> {
+    let t0 = Instant::now();
+    let hello = build_probe_client_hello(host);
+    let (p1, p2) = split_tls_client_hello(&hello, record_mode)
+        .ok_or_else(|| "Không tạo được gói kiểm tra TLS".to_string())?;
+    let mut stream = tokio::time::timeout(
+        Duration::from_secs(7),
+        TcpStream::connect(SocketAddr::new(ip, 443)),
+    )
+    .await
+    .map_err(|_| format!("Hết thời gian kết nối tới {ip}:443 (có thể bị chặn IP)."))?
+    .map_err(|e| format!("Không kết nối được TCP tới {ip}:443: {e}"))?;
+    let _ = stream.set_nodelay(true);
+    stream.write_all(&p1).await.map_err(|e| e.to_string())?;
+    stream.flush().await.map_err(|e| e.to_string())?;
+    tokio::time::sleep(Duration::from_millis(12)).await;
+    stream.write_all(&p2).await.map_err(|e| e.to_string())?;
+    stream.flush().await.map_err(|e| e.to_string())?;
+    let mut resp = [0u8; 64];
+    let k = tokio::time::timeout(Duration::from_secs(6), stream.read(&mut resp))
+        .await
+        .map_err(|_| "Máy chủ không phản hồi (chặn sâu ở lớp IP — cần Cloudflare WARP/VPN).".to_string())?
+        .map_err(|_| "Kết nối bị đặt lại (ERR_CONNECTION_RESET).".to_string())?;
+    let ms = t0.elapsed().as_millis() as u64;
+    if k >= 2 && resp[0] == 0x16 && resp[1] == 0x03 {
+        Ok(ms)
+    } else {
+        Err("Kết nối bị ngắt trước khi bắt tay TLS.".into())
+    }
+}
+
 #[tauri::command]
 pub async fn web_unlock(
     app: tauri::AppHandle,
@@ -641,6 +756,7 @@ pub async fn web_unlock(
     domain: Option<String>,
     all_sites: Option<bool>,
     doh: Option<String>,
+    split_mode: Option<String>,
 ) -> Result<Value, String> {
     // Hydrate persisted config on first call
     {
@@ -693,6 +809,13 @@ pub async fn web_unlock(
                 };
                 DNS_CACHE.lock().unwrap_or_else(|e| e.into_inner()).clear();
             }
+            if let Some(m) = split_mode {
+                g.config.split_mode = if m == "tcp" {
+                    "tcp".into()
+                } else {
+                    "record".into()
+                };
+            }
             save_config(&app, &g.config)?;
             if g.active {
                 notify_wininet();
@@ -729,47 +852,41 @@ pub async fn web_unlock(
         "test" => {
             let host = normalize_domain(domain.as_deref().unwrap_or(""))?;
             let doh_pref = { lock_state().config.doh.clone() };
-            let t0 = Instant::now();
             let ip = resolve_doh(&host, &doh_pref).await?;
-            let hello = build_probe_client_hello(&host);
-            let (p1, p2) = split_tls_client_hello(&hello)
-                .ok_or_else(|| "Không tạo được gói kiểm tra TLS".to_string())?;
-            let mut stream = tokio::time::timeout(
-                Duration::from_secs(7),
-                TcpStream::connect(SocketAddr::new(ip, 443)),
-            )
-            .await
-            .map_err(|_| format!("Hết thời gian kết nối tới {ip}:443 (có thể bị chặn IP)."))?
-            .map_err(|e| format!("Không kết nối được TCP tới {ip}:443: {e}"))?;
-            let _ = stream.set_nodelay(true);
-            stream.write_all(&p1).await.map_err(|e| e.to_string())?;
-            stream.flush().await.map_err(|e| e.to_string())?;
-            tokio::time::sleep(Duration::from_millis(3)).await;
-            stream.write_all(&p2).await.map_err(|e| e.to_string())?;
-            stream.flush().await.map_err(|e| e.to_string())?;
-            let mut resp = [0u8; 64];
-            let k = tokio::time::timeout(Duration::from_secs(6), stream.read(&mut resp))
-                .await
-                .map_err(|_| "Máy chủ không phản hồi (có thể bị chặn sâu ở lớp IP — cần WARP/VPN).".to_string())?
-                .map_err(|_| "Kết nối vẫn bị đặt lại (ERR_CONNECTION_RESET). Trang này có thể cần Cloudflare WARP hoặc VPN.".to_string())?;
-            let ms = t0.elapsed().as_millis() as u64;
-            if k >= 2 && resp[0] == 0x16 && resp[1] == 0x03 {
-                Ok(json!({
+            // Try TLS Record mid-SNI split first, then TCP segment mid-SNI split.
+            if let Ok(ms) = probe_tls(ip, &host, true).await {
+                return Ok(json!({
                     "ok": true,
                     "host": host,
                     "ip": ip.to_string(),
                     "ms": ms,
-                    "msg": format!("Thông suốt! DoH ({ip}) + tách gói TLS nhận phản hồi ServerHello trong {ms} ms.")
-                }))
-            } else {
-                Ok(json!({
-                    "ok": false,
+                    "mode": "record",
+                    "msg": format!("Thông suốt! Tách bản ghi TLS giữa SNI (DoH {ip}) thành công trong {ms} ms.")
+                }));
+            }
+            if let Ok(ms) = probe_tls(ip, &host, false).await {
+                // Auto-switch to TCP split mode if record split failed but TCP split succeeded
+                {
+                    let mut g = lock_state();
+                    g.config.split_mode = "tcp".into();
+                    let _ = save_config(&app, &g.config);
+                }
+                return Ok(json!({
+                    "ok": true,
                     "host": host,
                     "ip": ip.to_string(),
                     "ms": ms,
-                    "msg": "Kết nối bị ngắt trước khi bắt tay TLS. Trang này có thể bị chặn ở lớp IP (cần Cloudflare WARP hoặc VPN)."
-                }))
+                    "mode": "tcp",
+                    "msg": format!("Thông suốt! Đã tự chuyển sang chế độ Tách gói TCP giữa SNI (DoH {ip}) thành công trong {ms} ms.")
+                }));
             }
+            Ok(json!({
+                "ok": false,
+                "host": host,
+                "ip": ip.to_string(),
+                "ms": 0,
+                "msg": "Cả 2 chế độ tách SNI (TLS Record & TCP) đều bị nhà mạng ngắt kết nối. Nhà mạng đang chặn sâu theo IP/DPI ghép gói — trang này cần Cloudflare WARP (1.1.1.1) hoặc VPN."
+            }))
         }
         _ => Err("Lệnh không hợp lệ".into()),
     }
@@ -788,18 +905,35 @@ mod tests {
     }
 
     #[test]
-    fn splits_client_hello_into_two_valid_tls_records() {
+    fn splits_right_through_sni_hostname() {
         let hello = build_probe_client_hello("example.com");
-        let (r1, r2) = split_tls_client_hello(&hello).unwrap();
+        let (r1, r2) = split_tls_client_hello(&hello, true).unwrap();
         assert_eq!(r1[0], 0x16);
         assert_eq!(r2[0], 0x16);
         let len1 = u16::from_be_bytes([r1[3], r1[4]]) as usize;
         let len2 = u16::from_be_bytes([r2[3], r2[4]]) as usize;
         assert_eq!(len1, r1.len() - 5);
         assert_eq!(len2, r2.len() - 5);
+        // Neither record may contain the full unbroken hostname!
+        assert!(!r1.windows(11).any(|w| w == b"example.com"));
+        assert!(!r2.windows(11).any(|w| w == b"example.com"));
         let mut combined = Vec::new();
         combined.extend_from_slice(&r1[5..]);
         combined.extend_from_slice(&r2[5..]);
         assert_eq!(combined, &hello[5..]);
+
+        // TCP mode also splits right through SNI
+        let (t1, t2) = split_tls_client_hello(&hello, false).unwrap();
+        assert!(!t1.windows(11).any(|w| w == b"example.com"));
+        assert!(!t2.windows(11).any(|w| w == b"example.com"));
+        assert_eq!([t1, t2].concat(), hello);
+    }
+
+    #[test]
+    fn splits_http_host_header() {
+        let req = "GET / HTTP/1.1\r\nHost: example.com\r\nConnection: close\r\n\r\n";
+        let mid = find_http_host_midpoint(req).unwrap();
+        assert!(!req[..mid].contains("example.com"));
+        assert!(!req[mid..].contains("example.com"));
     }
 }

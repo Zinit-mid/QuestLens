@@ -6,6 +6,7 @@ type WebStatus = {
   domains: string[];
   all_sites: boolean;
   doh: string;
+  split_mode?: string;
   pac_url: string;
   port: number;
 };
@@ -15,6 +16,7 @@ type ProbeResult = {
   host: string;
   ip: string;
   ms: number;
+  mode?: string;
   msg: string;
 };
 
@@ -24,6 +26,7 @@ export function WebUnlock() {
     domains: [],
     all_sites: false,
     doh: "cloudflare",
+    split_mode: "record",
     pac_url: "http://127.0.0.1:41784/proxy.pac",
     port: 41784,
   });
@@ -92,6 +95,9 @@ export function WebUnlock() {
         domain: val,
       });
       setProbe(res);
+      if (res?.mode) {
+        setSt((prev) => ({ ...prev, split_mode: res.mode }));
+      }
       setMsg("");
     } catch (e) {
       setMsg(String(e));
@@ -267,6 +273,24 @@ export function WebUnlock() {
           >
             <option value="cloudflare">Cloudflare (1.1.1.1)</option>
             <option value="google">Google (8.8.8.8)</option>
+          </select>
+        </div>
+        <div className="row my-3" style={{ gap: 10, alignItems: "center" }}>
+          <label htmlFor="split-select">Kiểu tách gói giữa SNI:</label>
+          <select
+            id="split-select"
+            value={st.split_mode || "record"}
+            disabled={busy}
+            onChange={(e) =>
+              void call(
+                "config",
+                { split_mode: e.target.value },
+                "Đã đổi kiểu tách gói SNI.",
+              )
+            }
+          >
+            <option value="record">Tách bản ghi TLS giữa SNI (mặc định)</option>
+            <option value="tcp">Tách gói TCP giữa SNI (tương thích cao)</option>
           </select>
         </div>
         <label className="row mt-3" style={{ gap: 8, cursor: "pointer" }}>
