@@ -161,6 +161,29 @@ const { chromium } = require("playwright"),
                 active: false,
                 inverse: false,
               };
+            if (op === "mf_list_games")
+              return [
+                {
+                  id: "game-remnant-fta",
+                  name: "Remnant: From the Ashes",
+                  adapterId: "remnant_fta",
+                  engine: "unreal_engine4",
+                  installPath: "C:\\Games\\Remnant",
+                  savePath: null,
+                  detectedVersion: "UE4-Build-214",
+                  lastSnapshotHash: "abc123",
+                  updateStatus: "up_to_date",
+                  createdAt: "2026-01-01T00:00:00Z",
+                  updatedAt: "2026-01-01T00:00:00Z",
+                },
+              ];
+            if (
+              op === "mf_list_mods" ||
+              op === "mf_list_loot_markers" ||
+              op === "mf_list_backups" ||
+              op === "mf_check_game_dependencies"
+            )
+              return [];
           },
         };
       }, label);
@@ -171,6 +194,9 @@ const { chromium } = require("playwright"),
       if (label === "main") {
         const click = (x) =>
           p.getByRole("button", { name: x, exact: true }).first().click();
+        await click("Mod Game");
+        await p.getByText("Remnant: From the Ashes").first().waitFor();
+        assert.equal(await p.evaluate(() => document.body.scrollWidth), 1024);
         await click("Steam");
         await p.getByText("DNS đã trả IP nhưng Store vẫn lỗi.").waitFor();
         assert.equal(await p.getByText("Sửa và mở Store trong Steam").isVisible(), false);

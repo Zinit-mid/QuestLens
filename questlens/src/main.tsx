@@ -6,6 +6,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Controller } from "./Controller";
+import { ModGameTab } from "./modgame/ModGameTab";
 import "./style.css";
 import { Guide, Panel } from "./Guide";
 import { AiSettings } from "./AiSettings";
@@ -24,6 +25,7 @@ type Shot = {
 const win = getCurrentWindow();
 const tabs = {
   home: "QuestLens",
+  modgame: "Mod Game",
   controller: "Tay Cầm Việt",
   steam: "Steam",
   web: "Truy cập Web",
@@ -263,14 +265,25 @@ function Hub() {
                 </button>
               ))}
             </div>
-            <button
-              className="w-full panel"
-              onClick={() => select("controller")}
-            >
-              <span className="float-right">→</span>Tay Cầm Việt
-              <p>Chỉnh hồ sơ, gán nút và kiểm tra kết nối.</p>
-            </button>
+            <div className="grid grid-cols-2 gap-3">
+              <button
+                className="w-full panel"
+                onClick={() => select("modgame")}
+              >
+                <span className="float-right">→</span>Mod Game
+                <p>Tạo & quản lý mod Remnant, Crimson Desert.</p>
+              </button>
+              <button
+                className="w-full panel"
+                onClick={() => select("controller")}
+              >
+                <span className="float-right">→</span>Tay Cầm Việt
+                <p>Chỉnh hồ sơ, gán nút và kiểm tra kết nối.</p>
+              </button>
+            </div>
           </>
+        ) : tab === "modgame" ? (
+          <ModGameTab />
         ) : tab === "steam" ? (
           <Steam />
         ) : tab === "web" ? (
@@ -511,7 +524,7 @@ function Updater() {
   return (
     <div className="updates">
       <div>
-        <small>{"QUESTLENS　v0.5.3"}</small>
+        <small>{"QUESTLENS　v0.6.0"}</small>
         <button disabled={busy} onClick={check}>
           {busy
             ? "Đang xử lý…"

@@ -1,6 +1,7 @@
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Page {
     Home,
+    ModGame,
     Controller,
     Steam,
     Web,
@@ -10,6 +11,7 @@ impl Page {
     pub fn from_menu(id: &str) -> Option<Self> {
         match id {
             "home" => Some(Self::Home),
+            "modgame" => Some(Self::ModGame),
             "controller" => Some(Self::Controller),
             "steam" => Some(Self::Steam),
             "web" => Some(Self::Web),
@@ -22,6 +24,7 @@ impl Page {
 fn routes() {
     assert_eq!(Page::from_menu("steam"), Some(Page::Steam));
     assert_eq!(Page::from_menu("web"), Some(Page::Web));
+    assert_eq!(Page::from_menu("modgame"), Some(Page::ModGame));
     assert_eq!(Page::from_menu("controller"), Some(Page::Controller));
     assert_eq!(Page::from_menu("exit"), None);
 }

@@ -10,6 +10,7 @@ use tay_cam_viet::Controller;
 mod steam;
 mod ai;
 mod lens;
+mod modgame;
 mod phone;
 mod system;
 mod web;
@@ -64,6 +65,7 @@ fn main() {
         return;
     }
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             pad,
             hid,
@@ -78,16 +80,46 @@ fn main() {
             steam::steam_check,
             steam::steam_action,
             web::web_unlock,
-            system::update
+            system::update,
+            modgame::mf_list_games,
+            modgame::mf_register_game,
+            modgame::mf_scan_game,
+            modgame::mf_list_mods,
+            modgame::mf_create_mod,
+            modgame::mf_toggle_mod,
+            modgame::mf_delete_mod,
+            modgame::mf_migrate_game_mods,
+            modgame::mf_list_loot_markers,
+            modgame::mf_toggle_loot_collected,
+            modgame::mf_backup_save_files,
+            modgame::mf_list_backups,
+            modgame::mf_restore_backup,
+            modgame::mf_analyze_remnant_world,
+            modgame::mf_preview_ue4ss_resource_mod,
+            modgame::mf_deploy_ue4ss_resource_mod,
+            modgame::mf_check_game_dependencies,
+            modgame::mf_install_game_dependency,
+            modgame::mf_scan_installed_games,
+            modgame::mf_read_ue4ss_log,
+            modgame::mf_deploy_loot_radar_mod,
+            modgame::mf_read_live_radar_state,
+            modgame::mf_set_always_on_top,
+            modgame::mf_cd_scan_game,
+            modgame::mf_cd_generate_inventory_mod,
+            modgame::mf_cd_generate_rare_chest_mod,
+            modgame::mf_cd_install_chest_zoom_mod,
+            modgame::mf_cd_disable_chest_zoom_mod
         ])
         .setup(|app| {
             web::cleanup_stale_pac();
+            modgame::setup(app)?;
             lens::setup(app.handle());
             phone::attach(app.handle().clone());
             phone::autostart();
             steam::monitor(app.handle().clone());
             let menu = MenuBuilder::new(app)
                 .text("home", "Mở QuestLens")
+                .text("modgame", "Mod Game")
                 .text("controller", "Tay Cầm Việt")
                 .text("steam", "Steam • Kết nối")
                 .text("web", "Truy cập Web")

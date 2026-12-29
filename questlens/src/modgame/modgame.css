@@ -1,0 +1,61 @@
+/* Reset QuestLens global element rules inside .modgame-root before Tailwind utilities */
+.modgame-root button {
+  padding: 0;
+  text-align: inherit;
+  border-radius: 0;
+  font-weight: inherit;
+  color: inherit;
+  background: transparent;
+}
+.modgame-root button:hover,
+.modgame-root button[aria-pressed="true"] {
+  background: transparent;
+  color: inherit;
+}
+.modgame-root aside {
+  background: transparent;
+  border-right: 0;
+}
+.modgame-root section {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.modgame-root p {
+  margin: 0;
+  max-width: none;
+  color: inherit;
+  line-height: inherit;
+}
+.modgame-root h1,
+.modgame-root h2,
+.modgame-root h3 {
+  margin: 0;
+  font-size: inherit;
+  font-weight: inherit;
+}
+.modgame-root strong,
+.modgame-root small {
+  color: inherit;
+  letter-spacing: normal;
+}
+.modgame-root nav {
+  display: block;
+  margin-bottom: 0;
+}
+.modgame-root nav button {
+  padding: 0;
+}
+.modgame-root input,
+.modgame-root select,
+.modgame-root textarea {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  border-radius: 0;
+  min-width: 0;
+  color: inherit;
+}
+
+@tailwind utilities;

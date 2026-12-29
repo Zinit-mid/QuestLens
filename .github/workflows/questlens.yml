@@ -78,7 +78,7 @@ jobs:
           $tag = "v${{ steps.pkg.outputs.version }}"
           $zip = "${{ steps.pkg.outputs.zip }}"
           Copy-Item release-update.json update.json -Force
-          gh release create $tag $zip update.json --target $env:GITHUB_SHA --title "QuestLens ${{ steps.pkg.outputs.version }}" --notes "QuestLens v0.5.3: them muc Truy cap Web rieng biet ho tro mo khoa trang web bi chan DNS va ERR_CONNECTION_RESET (chan SNI) bang proxy cuc bo DoH (1.1.1.1 / 8.8.8.8) + tach goi TLS ClientHello + Windows PAC theo danh sach ten mien, khong cai driver kernel, khong anh huong ping game."
+          gh release create $tag $zip update.json --target $env:GITHUB_SHA --title "QuestLens ${{ steps.pkg.outputs.version }}" --notes "QuestLens v0.6.0: tich hop toan bo muc Mod Game (ModForge Studio) truc tiep vao QuestLens - tu dong quet game PC (Steam/Epic/Local), cai dat 1-click RE-UE4SS, tao mod tai nguyen/XP/Auto-Loot va Radar ruong/do xin cho Remnant: From the Ashes, tich hop mod tang o tui do + hien ruong hiem + zoom ban do ruong cho Crimson Desert, cung sao luu & khoi phuc Save."
           if ($LASTEXITCODE) { throw "Release failed" }
       - name: Migrate the QuestLens 0.3.2 update channel
         if: github.ref == 'refs/heads/main' && steps.pkg.outputs.version == '0.4.0'
